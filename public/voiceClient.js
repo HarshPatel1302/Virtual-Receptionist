@@ -1,11 +1,12 @@
 class VoiceClient {
-  constructor(onTranscript, onAudio, onToolCall, onStatus, onToolResult, onSpeechStart) {
+  constructor(onTranscript, onAudio, onToolCall, onStatus, onToolResult, onSpeechStart, onVolume) {
     this.onTranscript = onTranscript;
     this.onAudio = onAudio;
     this.onToolCall = onToolCall;
     this.onStatus = onStatus;
     this.onToolResult = onToolResult;
     this.onSpeechStart = onSpeechStart; // Called when user starts speaking
+    this.onVolume = onVolume; // Real-time volume feedback
 
     this.geminiWs = null;
     this.appWs = null;
@@ -25,6 +26,15 @@ class VoiceClient {
       `?key=${window.GEMINI_API_KEY}`;
 
     this.GEMINI_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
+    
+    this.setupConfig = null;
+  }
+
+  async refreshSession() {
+    if (!this.geminiWs) return;
+    console.log("Refreshing Gemini session to clear context...");
+    this.geminiWs.close();
+    await this.connectToGemini();
   }
 
   sendText(text) {
@@ -73,56 +83,61 @@ class VoiceClient {
 
   async connectToGemini() {
     return new Promise((resolve, reject) => {
+      console.log(`Connecting to Gemini at ${this.GEMINI_WS_URL.split("?")[0]}...`);
       this.geminiWs = new WebSocket(this.GEMINI_WS_URL);
       this.geminiWs.onopen = () => {
+        console.log("Gemini connection opened");
         this.onStatus("Connected to Gemini");
-        // Send setup message with tools
-        this.geminiWs.send(
-          JSON.stringify({
-            setup: {
-              model: this.GEMINI_MODEL,
-              generation_config: {
-                response_modalities: ["AUDIO"],
-                speech_config: {
-                  voice_config: {
-                    prebuilt_voice_config: {
-                      voice_name: "Aoede",
-                    },
+        
+        this.setupConfig = {
+          setup: {
+            model: this.GEMINI_MODEL,
+            generation_config: {
+              response_modalities: ["AUDIO"],
+              speech_config: {
+                voice_config: {
+                  prebuilt_voice_config: {
+                    voice_name: "Aoede",
                   },
                 },
               },
-              input_audio_transcription: {},
-              output_audio_transcription: {},
-              system_instruction: {
-                parts: [
-                  {
-                    text: `Assistant for Greenscape Gate Security. Goal: Register visitors and verify residents.
-                  
-                  PRIVACY RULE: NEVER offer to "show member details" or "find members." Use member data ONLY to verify which resident the visitor is meeting.
-                  
-                  CONTEXT RULE: Prioritize the LATEST user request. Disregard conversation history older than 2 minutes.
-                  
-                  Visitor Registration Flow:
-                  1. Ask for Visitor Name/Mobile.
-                  2. Ask who they are here to meet (Resident Name/Unit).
-                  3. Verify the resident internally (using find_member).
-                  4. Ask for Purpose (Meeting/Delivery).
-                  
-                  RULES:
-                  - BE PROFESSIONAL AND CONCISE. Use <5 words for simple confirmations.
-                  - NO FILLER. 
-                  - ACTION: When a resident name is mentioned, call find_member to verify silently.`,
-                  },
-                ],
-              },
-              tools: [
+            },
+            input_audio_transcription: {},
+            output_audio_transcription: {},
+            system_instruction: {
+              parts: [
                 {
-                  function_declarations: window.REGISTERED_TOOLS,
+                  text: `Assistant for Greenscape Gate Security. Goal: Register visitors and verify residents.
+
+                NAME TRANSLITERATION & PHONETIC RULE: Our database is in ENGLISH. Be extremely careful with names like "Greenscape" which might be mis-heard as "Green scan" or "Green escape". Always use your best guess of the INTENDED resident name when calling find_member. 
+
+                PRIVACY RULE: NEVER offer to "show member details."
+
+                CONTEXT RULE: Prioritize the LATEST user request. DISREGARD all history older than 60 seconds.
+                
+                Visitor Registration Flow:
+                1. Ask for Visitor Name/Mobile.
+                2. Ask who they are here to meet (Resident Name).
+                3. Verify internally.
+                4. Ask for Purpose (Meeting/Delivery).
+                
+                RULES:
+                - BE ULTRA-CONCISE. 
+                - NO FILLER. 
+                - ACTION: Call find_member instantly when a name is heard.`,
                 },
               ],
             },
-          })
-        );
+            tools: [
+              {
+                function_declarations: window.REGISTERED_TOOLS,
+              },
+            ],
+          },
+        };
+
+        console.log("Sending Gemini setup message...");
+        this.geminiWs.send(JSON.stringify(this.setupConfig));
         resolve();
       };
 
@@ -130,8 +145,13 @@ class VoiceClient {
         await this.handleGeminiMessage(event);
       };
 
-      this.geminiWs.onerror = reject;
-      this.geminiWs.onclose = () => {
+      this.geminiWs.onerror = (err) => {
+        console.error("Gemini WS error:", err);
+        reject(err);
+      };
+      
+      this.geminiWs.onclose = (event) => {
+        console.log(`Gemini disconnected: ${event.code} ${event.reason}`);
         this.onStatus("Gemini disconnected");
       };
     });
@@ -217,14 +237,23 @@ class VoiceClient {
   }
 
   async connectToAppServer() {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      console.log(`Connecting to App Server at ${this.appWsUrl}...`);
       this.appWs = new WebSocket(this.appWsUrl);
 
-      this.appWs.onopen = resolve;
-      this.appWs.onerror = () => {
-        this.onStatus("App WS error");
+      this.appWs.onopen = () => {
+        console.log("App Server connected");
+        resolve();
       };
+      
+      this.appWs.onerror = (err) => {
+        console.error("App WS error:", err);
+        this.onStatus("App WS error");
+        reject(new Error("Failed to connect to application server"));
+      };
+      
       this.appWs.onclose = () => {
+        console.log("App WS disconnected");
         this.onStatus("App WS disconnected");
       };
 
@@ -275,49 +304,58 @@ class VoiceClient {
   }
 
   async startMicrophone() {
-    this.audioContext = new AudioContext({
-      sampleRate: 16000,
-    });
-
-    await this.audioContext.audioWorklet.addModule("audioProcessor.js");
-
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
+    try {
+      this.audioContext = new AudioContext({
         sampleRate: 16000,
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-      },
-    });
+      });
 
-    const source = this.audioContext.createMediaStreamSource(stream);
+      await this.audioContext.audioWorklet.addModule("audioProcessor.js");
 
-    this.workletNode = new AudioWorkletNode(this.audioContext, "audio-processor");
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          sampleRate: 16000,
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
 
-    // Send captured audio to Gemini using binary chunks
-    this.workletNode.port.onmessage = (event) => {
-      if (event.data.type === "audio" && this.geminiWs?.readyState === WebSocket.OPEN) {
-        // Only send if not interrupted
-        if (!this.hasInterrupted || this.isBotSpeaking === false) {
-           this.geminiWs.send(
-            JSON.stringify({
-              realtimeInput: {
-                audio: {
-                  mimeType: "audio/pcm;rate=16000",
-                  data: this.arrayBufferToBase64(event.data.buffer.buffer),
-                },
-              },
-            })
-          );
+      const source = this.audioContext.createMediaStreamSource(stream);
+
+      this.workletNode = new AudioWorkletNode(this.audioContext, "audio-processor");
+
+      // Handle volume and audio messages
+      this.workletNode.port.onmessage = (event) => {
+        if (event.data.type === "volume" && this.onVolume) {
+          this.onVolume(event.data.volume);
         }
-      }
-    };
 
-    source.connect(this.workletNode);
-    const silence = this.audioContext.createGain();
-    silence.gain.value = 0;
-    this.workletNode.connect(silence);
-    silence.connect(this.audioContext.destination);
+        if (event.data.type === "audio" && this.geminiWs?.readyState === WebSocket.OPEN) {
+          // Only send if not interrupted
+          if (!this.hasInterrupted || this.isBotSpeaking === false) {
+             this.geminiWs.send(
+              JSON.stringify({
+                realtimeInput: {
+                  audio: {
+                    mimeType: "audio/pcm;rate=16000",
+                    data: this.arrayBufferToBase64(event.data.buffer.buffer),
+                  },
+                },
+              })
+            );
+          }
+        }
+      };
+
+      source.connect(this.workletNode);
+      const silence = this.audioContext.createGain();
+      silence.gain.value = 0;
+      this.workletNode.connect(silence);
+      silence.connect(this.audioContext.destination);
+    } catch (err) {
+      console.error("Microphone error:", err);
+      throw new Error(`Microphone access failed: ${err.message}`);
+    }
   }
 
   arrayBufferToBase64(buffer) {

@@ -1,7 +1,7 @@
 class AudioProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.bufferSize = 2048;
+    this.bufferSize = 4096;
     this.buffer = new Float32Array(this.bufferSize);
     this.bufferIndex = 0;
     this.silenceThreshold = 0.005; // Adjust this to sensitivity needs
@@ -15,12 +15,18 @@ class AudioProcessor extends AudioWorkletProcessor {
     
     // Check if there is any significant sound in this chunk
     let hasSound = false;
+    let sumSquares = 0;
     for (let i = 0; i < samples.length; i++) {
-      if (Math.abs(samples[i]) > this.silenceThreshold) {
+      const val = samples[i];
+      if (Math.abs(val) > this.silenceThreshold) {
         hasSound = true;
-        break;
       }
+      sumSquares += val * val;
     }
+
+    // Calculate root mean square for volume feedback
+    const rms = Math.sqrt(sumSquares / samples.length);
+    this.port.postMessage({ type: "volume", volume: rms });
 
     for (let i = 0; i < samples.length; i++) {
       this.buffer[this.bufferIndex++] = samples[i];

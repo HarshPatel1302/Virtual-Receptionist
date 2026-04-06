@@ -171,6 +171,26 @@
       return `${w}, welcome to Greenscape Security. Please tell me your name and who you are here to visit.`;
     }
 
+    function playTone(freq, type, duration) {
+      if (!playbackContext) playbackContext = new AudioContext();
+      const osc = playbackContext.createOscillator();
+      const gain = playbackContext.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, playbackContext.currentTime);
+      gain.gain.setValueAtTime(0.1, playbackContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, playbackContext.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(playbackContext.destination);
+      osc.start();
+      osc.stop(playbackContext.currentTime + duration);
+    }
+
+    const sounds = {
+      listening: () => playTone(660, "sine", 0.2),
+      verified: () => { playTone(440, "sine", 0.1); setTimeout(() => playTone(880, "sine", 0.1), 100); },
+      success: () => { playTone(523, "sine", 0.1); setTimeout(() => playTone(659, "sine", 0.1), 100); setTimeout(() => playTone(783, "sine", 0.3), 200); }
+    };
+
     async function startFlow() {
       try {
         voiceClient = new VoiceClient(
@@ -179,15 +199,29 @@
           (tn) => { statusEl.textContent = `PREPARING: ${tn.toUpperCase()}`; },
           (s) => { statusEl.textContent = s.toUpperCase(); },
           (tn, res) => {
-            if (tn === "register_visitor" && res.success) handleVisitorRegistration(res);
-            else if (tn === "find_member" && res.success) addBubble(JSON.stringify({request:"find_member", response:res.data||res}), "bot");
+            if (tn === "register_visitor" && res.success) {
+               sounds.success();
+               handleVisitorRegistration(res);
+            }
+            else if (tn === "find_member" && res.success) {
+               sounds.verified();
+               addBubble(JSON.stringify({request:"find_member", response:res.data||res}), "bot");
+            }
           },
           () => {
             // Callback for when user starts speaking (Interruption)
             clearPlayback();
+          },
+          (vol) => {
+            // Aura animation: scale the button based on volume
+            const scale = 1 + (vol * 5); // Amplify for effect
+            const brightness = 100 + (vol * 1000);
+            mainBtn.style.transform = `scale(${scale})`;
+            mainBtn.style.boxShadow = `0 0 ${20 + vol * 500}px rgba(37, 99, 235, 0.6)`;
           }
         );
         await voiceClient.start();
+        sounds.listening();
         isActive = true;
         mainBtn.textContent = "Stop";
         mainBtn.classList.add("stop");

@@ -169,7 +169,10 @@ async function createApp(options = {}) {
 
 function createVoiceWss(options = {}) {
   const port = Number(process.env.WS_PORT) || 3001;
-  const wss = new WebSocket.Server({ port });
+  const wss = new WebSocket.Server({ 
+    port,
+    host: '0.0.0.0' // Explicitly listen on all IPv4 interfaces
+  });
 
   wss.on("connection", (ws) => {
     const session = {};

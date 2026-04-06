@@ -59,7 +59,7 @@ describe("Visitor Management Behavior Tests", () => {
         .post("/visitor/entry")
         .send({
           name: "John Doe",
-          mobile_number: "1234567890",
+          mobile_number: "9876543210",
           visitor_image: "/uploads/test.jpg",
           coming_from: "Amazon",
           company_id: 8196,
@@ -83,7 +83,7 @@ describe("Visitor Management Behavior Tests", () => {
         });
 
       expect(response.status).toBe(400);
-      expect(response.body.message).toBe("Invalid mobile number. Must be 10 digits.");
+      expect(response.body.message).toBe("Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9.");
     });
 
     test("POST /visitor/log should return a visitor_log_id", async () => {
