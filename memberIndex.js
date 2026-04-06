@@ -34,8 +34,8 @@ function normalizeName(name) {
 
   try {
     cleaned = cleaned.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  } catch {
-    // ignore normalize failures
+  } catch (err) {
+    console.warn("Name normalization failed, using raw string:", err);
   }
 
   cleaned = cleaned.toLowerCase();

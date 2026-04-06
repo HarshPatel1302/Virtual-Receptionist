@@ -3,7 +3,7 @@ const { createApp, createVoiceWss } = require("./serverApp");
 
 async function startServer() {
   try {
-    const { app, searchableCount } = await createApp();
+    const { app, searchableCount, sessionStore } = await createApp();
     console.log(`Virtual Assistant index built: ${searchableCount} searchable entries`);
 
     if (require.main === module) {
@@ -12,7 +12,7 @@ async function startServer() {
         console.log(`Server listening on port ${PORT}`);
       });
 
-      createVoiceWss();
+      createVoiceWss({ sessionStore });
     }
     return app;
   } catch (error) {

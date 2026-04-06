@@ -193,7 +193,9 @@
 
     async function startFlow() {
       try {
+        const sessionId = "v-" + Math.random().toString(36).substring(2, 9);
         voiceClient = new VoiceClient(
+          sessionId,
           (t, r) => addBubble(t, r === "user" ? "user" : "bot", true),
           (a, m) => playAudio(a, m),
           (tn) => { statusEl.textContent = `PREPARING: ${tn.toUpperCase()}`; },
@@ -254,6 +256,12 @@
           bubble.className = `bubble ${who}`;
           row.appendChild(bubble);
           chatEl.appendChild(row);
+          
+          // Limit DOM size
+          while (chatEl.children.length > 30) {
+            chatEl.removeChild(chatEl.firstChild);
+          }
+
           currentBubbles[who] = bubble;
           
           // Clear other side's bubble when someone new starts talking
@@ -298,10 +306,23 @@
 
       row.appendChild(bubble);
       chatEl.appendChild(row);
+
+      // Limit DOM size
+      while (chatEl.children.length > 30) {
+        chatEl.removeChild(chatEl.firstChild);
+      }
+
       setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
     }
 
     async function handleVisitorRegistration(toolResult) {
+      // Sync to voiceClient state so it remembers after refresh
+      if (voiceClient) {
+        voiceClient.sessionData.visitor_name = toolResult.visitor_info.name;
+        voiceClient.sessionData.visitor_mobile = toolResult.visitor_info.mobile;
+        voiceClient.sessionData.member_name = toolResult.member_info.name;
+      }
+
       const s = {
         visitor_name: toolResult.visitor_info.name,
         visitor_mobile: toolResult.visitor_info.mobile,
@@ -310,17 +331,54 @@
         member_details: [toolResult.member_info]
       };
       try {
-        const img = await capturePhoto();
-        statusEl.textContent = "PROCESSING...";
-        s.file_path = await uploadImage(img, s.visitor_mobile);
-        s.visitor_id = await addVisitor(s);
+        statusEl.textContent = "VERIFYING ENTRY...";
+        
+        // 1. Check entry and see if already registered today
+        const entryRes = await (await fetch("/visitor/entry", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mobile_number: s.visitor_mobile, name: s.visitor_name })
+        })).json();
+
+        if (entryRes.data.already_registered) {
+            addBubble("Welcome back! You are already registered for today.", "bot");
+            s.visitor_id = entryRes.data.visitor_id;
+            s.file_path = entryRes.data.file_path;
+        } else {
+            // New visitor - need photo
+            const img = await capturePhoto();
+            statusEl.textContent = "UPLOADING PHOTO...";
+            s.file_path = await uploadImage(img, s.visitor_mobile);
+            s.visitor_id = entryRes.data.visitor_id;
+        }
+
+        // 2. Add Log
         s.visitor_log_id = await addVisitorLog(s);
+        
+        // 3. Notify Member
         const fcm = await sendFCM(s);
+        
         addBubble(JSON.stringify({
           request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
           response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
         }), "bot");
+
         statusEl.textContent = "REGISTRATION COMPLETE";
+        sounds.success();
+
+        // --- FINAL CLEANUP (Session Reset) ---
+        if (voiceClient) {
+          console.log("Registration successful. Clearing session memory...");
+          
+          // Clear server-side session
+          fetch("/session/cleanup", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: voiceClient.sessionId })
+          }).catch(err => console.warn("Cleanup failed:", err));
+
+          voiceClient.sessionData = { visitor_name: null, visitor_mobile: null, member_name: null };
+          voiceClient.turnCount = 0;
+          voiceClient.refreshSession();
+        }
       } catch (err) { addBubble(JSON.stringify({ error: err.message }), "bot"); }
     }
 
@@ -376,7 +434,11 @@
 
     function clearPlayback() {
       activeSources.forEach(s => {
-        try { s.stop(); } catch(e) {}
+        try { 
+          s.stop(); 
+        } catch(e) { 
+          console.warn("Failed to stop media recorder:", e); 
+        }
       });
       activeSources = [];
       nextPlaybackTime = 0;

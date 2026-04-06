@@ -6,6 +6,9 @@ const fs = require("fs");
 
 describe("Visitor Management Behavior Tests", () => {
   let app;
+  let sessionStore;
+  const sessionsPath = path.join(__dirname, "test_sessions_visitor.json");
+
   const mockData = {
     member_details: [
       {
@@ -20,8 +23,14 @@ describe("Visitor Management Behavior Tests", () => {
   };
 
   beforeAll(async () => {
-    const result = await createApp({ data: mockData });
+    const result = await createApp({ data: mockData, sessionsPath });
     app = result.app;
+    sessionStore = result.sessionStore;
+  });
+
+  afterAll(async () => {
+    if (sessionStore) sessionStore.close();
+    if (fs.existsSync(sessionsPath)) fs.unlinkSync(sessionsPath);
   });
 
   describe("Member Indexing", () => {
@@ -150,7 +159,7 @@ describe("Visitor Management Behavior Tests", () => {
           toolName: "register_visitor",
           params: {
             visitor_name: "John Smith",
-            visitor_mobile: "1112223333",
+            visitor_mobile: "9998887776",
             coming_from: "Courier",
             member_id: 123
           },

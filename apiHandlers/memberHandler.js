@@ -2,12 +2,15 @@ const { findMember } = require("../memberIndex");
 const { buildResponse } = require("../responseBuilder");
 
 function memberToJsonRecord(member) {
-  const record = member && typeof member === "object" ? { ...member } : {};
-  delete record.searchName;
-  if (record.email === null || record.email === undefined || record.email === "") {
-    record.email = "Not available";
-  }
-  return record;
+  if (!member || typeof member !== "object") return {};
+  
+  // Return only non-sensitive fields needed for the visitor registration flow
+  return {
+    name: member.name,
+    unit_id: member.unit_id,
+    member_ids: member.member_ids,
+    building_unit: member.building_unit
+  };
 }
 
 function asJsonMessage(payload) {
@@ -38,6 +41,7 @@ async function handleFindMember(params, session) {
 
   // Single result
   if (findResult.results.length === 1) {
+    session.pendingList = null; // Clear any old pending lists
     const record = memberToJsonRecord(findResult.results[0]);
     return {
       success: true,

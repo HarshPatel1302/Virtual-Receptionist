@@ -1,0 +1,106 @@
+[
+  {
+    "visitor_id": 555,
+    "visitor_log_id": 12232,
+    "mobile": "undefined",
+    "member_id": 123,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T11:58:24.897Z"
+  },
+  {
+    "visitor_id": 2796,
+    "visitor_log_id": 45858,
+    "mobile": "undefined",
+    "member_id": 162,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T11:59:47.767Z"
+  },
+  {
+    "visitor_id": 9459,
+    "visitor_log_id": 14636,
+    "mobile": "undefined",
+    "member_id": 162,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:01:13.214Z"
+  },
+  {
+    "visitor_id": 1514,
+    "visitor_log_id": 14693,
+    "mobile": "undefined",
+    "member_id": 163,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:02:16.993Z"
+  },
+  {
+    "visitor_id": 555,
+    "visitor_log_id": 98263,
+    "mobile": "undefined",
+    "member_id": 123,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:15:38.396Z"
+  },
+  {
+    "visitor_id": 555,
+    "visitor_log_id": 36826,
+    "mobile": "undefined",
+    "member_id": 123,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:19:10.910Z"
+  },
+  {
+    "visitor_id": 3030,
+    "visitor_log_id": 55868,
+    "mobile": "undefined",
+    "member_id": 162,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:20:21.510Z"
+  },
+  {
+    "visitor_id": 8466,
+    "visitor_log_id": 29139,
+    "mobile": "undefined",
+    "member_id": 163,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:22:40.619Z"
+  },
+  {
+    "visitor_id": 6124,
+    "visitor_log_id": 77564,
+    "mobile": "undefined",
+    "member_id": 163,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:24:09.183Z"
+  },
+  {
+    "visitor_id": 2323,
+    "visitor_log_id": 77848,
+    "mobile": "undefined",
+    "member_id": 163,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:29:39.883Z"
+  },
+  {
+    "visitor_id": 7591,
+    "visitor_log_id": 90916,
+    "mobile": "undefined",
+    "member_id": 295,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:30:38.089Z"
+  },
+  {
+    "visitor_id": 2973,
+    "visitor_log_id": 62036,
+    "mobile": "undefined",
+    "member_id": 162,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:34:14.181Z"
+  },
+  {
+    "visitor_id": 555,
+    "visitor_log_id": 47847,
+    "mobile": "undefined",
+    "member_id": 123,
+    "date": "2026-04-06",
+    "timestamp": "2026-04-06T12:44:24.153Z"
+  }
+]

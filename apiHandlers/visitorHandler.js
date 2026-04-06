@@ -3,6 +3,21 @@ const { findMemberById } = require("../memberIndex");
 async function handleRegisterVisitor(params, session) {
   const { visitor_name, visitor_mobile, coming_from, purpose, member_id } = params;
 
+  const numStr = String(visitor_mobile);
+
+  // Stricter Regex: Starts with 6-9, exactly 10 digits
+  const isValidMobile = /^[6-9]\d{9}$/.test(numStr);
+
+  // Check for obvious dummy sequences
+  const isDummy = /^(.)\1{9}$/.test(numStr) || numStr === "1234567890";
+
+  if (!isValidMobile || isDummy) {
+    return {
+      success: false,
+      message: "Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9.",
+    };
+  }
+
   const member = findMemberById(member_id);
 
   if (!member) {

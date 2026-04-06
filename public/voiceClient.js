@@ -1,5 +1,6 @@
 class VoiceClient {
-  constructor(onTranscript, onAudio, onToolCall, onStatus, onToolResult, onSpeechStart, onVolume) {
+  constructor(sessionId, onTranscript, onAudio, onToolCall, onStatus, onToolResult, onSpeechStart, onVolume) {
+    this.sessionId = sessionId || "default-voice";
     this.onTranscript = onTranscript;
     this.onAudio = onAudio;
     this.onToolCall = onToolCall;
@@ -28,6 +29,15 @@ class VoiceClient {
     this.GEMINI_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
     
     this.setupConfig = null;
+    this.turnCount = 0;
+    this.MAX_TURNS = 12;
+
+    // Track state to persist across Gemini refreshes
+    this.sessionData = {
+      visitor_name: null,
+      visitor_mobile: null,
+      member_name: null
+    };
   }
 
   async refreshSession() {
@@ -70,12 +80,7 @@ class VoiceClient {
       this.onStatus("Listening...");
     } catch (e) {
       this.onStatus("Voice error. Check console.");
-      try {
-        // eslint-disable-next-line no-console
-        console.error(e);
-      } catch {
-        // ignore
-      }
+      console.error("VoiceClient start error:", e);
       this.stop();
       throw e;
     }
@@ -89,6 +94,15 @@ class VoiceClient {
         console.log("Gemini connection opened");
         this.onStatus("Connected to Gemini");
         
+        const stateInfo = [];
+        if (this.sessionData.visitor_name) stateInfo.push(`Visitor: ${this.sessionData.visitor_name}`);
+        if (this.sessionData.visitor_mobile) stateInfo.push(`Mobile: ${this.sessionData.visitor_mobile}`);
+        if (this.sessionData.member_name) stateInfo.push(`Meeting: ${this.sessionData.member_name}`);
+        
+        const stateSummary = stateInfo.length > 0 
+          ? `\nCURRENT STATE (DO NOT ASK AGAIN):\n${stateInfo.join("\n")}`
+          : "";
+
         this.setupConfig = {
           setup: {
             model: this.GEMINI_MODEL,
@@ -108,16 +122,17 @@ class VoiceClient {
               parts: [
                 {
                   text: `Assistant for Greenscape Gate Security. Goal: Register visitors and verify residents.
+                ${stateSummary}
 
                 NAME TRANSLITERATION & PHONETIC RULE: Our database is in ENGLISH. Be extremely careful with names like "Greenscape" which might be mis-heard as "Green scan" or "Green escape". Always use your best guess of the INTENDED resident name when calling find_member. 
 
                 PRIVACY RULE: NEVER offer to "show member details."
 
-                CONTEXT RULE: Prioritize the LATEST user request. DISREGARD all history older than 60 seconds.
+                CONTEXT RULE: Prioritize the LATEST user request. Disregard history older than 3 minutes, but keep the current registration details in mind.
                 
                 Visitor Registration Flow:
-                1. Ask for Visitor Name/Mobile.
-                2. Ask who they are here to meet (Resident Name).
+                1. Ask for Visitor Name/Mobile (Skip if already known).
+                2. Ask who they are here to meet (Resident Name) (Skip if already known).
                 3. Verify internally.
                 4. Ask for Purpose (Meeting/Delivery).
                 
@@ -170,7 +185,7 @@ class VoiceClient {
       return;
     }
 
-    // Handle tool_call from Gemini
+      // Handle tool_call from Gemini
     if (data.toolCall) {
       const toolCall = data.toolCall.functionCalls[0];
       this.onStatus(`Looking up: ${toolCall.args.name || toolCall.name}`);
@@ -183,6 +198,7 @@ class VoiceClient {
             toolName: toolCall.name,
             params: toolCall.args,
             callId: toolCall.id,
+            sessionId: this.sessionId,
           })
         );
       }
@@ -208,6 +224,14 @@ class VoiceClient {
     if (data.serverContent?.turnComplete) {
       this.isBotSpeaking = false;
       this.hasInterrupted = false;
+      this.turnCount++;
+      console.log(`Turn complete. Turn count: ${this.turnCount}`);
+      
+      if (this.turnCount >= this.MAX_TURNS) {
+        console.log("Max turns reached. Refreshing Gemini session to maintain performance...");
+        this.turnCount = 0;
+        this.refreshSession();
+      }
     }
 
     // Handle interruption event
@@ -361,8 +385,9 @@ class VoiceClient {
   arrayBufferToBase64(buffer) {
     const bytes = new Uint8Array(buffer);
     let binary = "";
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
+    const len = bytes.byteLength;
+    for (let i = 0; i < len; i += 8192) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     }
     return window.btoa(binary);
   }

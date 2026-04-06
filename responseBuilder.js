@@ -40,10 +40,7 @@ async function getLLMResponse(memberData, userMessage) {
 
 function formatSingleMember(member) {
   return `👤 Name: ${member.name}
-    🏢 Unit: ${member.building_unit}
-    📧 Email: ${member.email || "Not available"}
-    📱 Mobile: ${member.mobile_number}
-    🆔 Member ID: ${member.member_ids}`;
+    🏢 Unit: ${member.building_unit}`;
 }
 
 function buildResponse(findResult, userMessage, sessionState) {

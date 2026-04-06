@@ -1,15 +1,18 @@
 const { formatSingleMember, buildResponse, handleNumberReply } = require("../responseBuilder");
 
 describe("responseBuilder", () => {
-  test("formatSingleMember shows Not available for null email", () => {
+  test("formatSingleMember shows name and unit but hides sensitive info", () => {
     const s = formatSingleMember({
       name: "Kavita Kawale",
       building_unit: "A-101",
-      email: null,
+      email: "kavita@midasit.com",
       mobile_number: "9930265826",
       member_ids: 390,
     });
-    expect(s).toContain("📧 Email: Not available");
+    expect(s).toContain("👤 Name: Kavita Kawale");
+    expect(s).toContain("🏢 Unit: A-101");
+    expect(s).not.toContain("kavita@midasit.com");
+    expect(s).not.toContain("9930265826");
   });
 
   test("buildResponse returns numbered list for multiple exact results", () => {

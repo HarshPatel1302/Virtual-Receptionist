@@ -10,32 +10,49 @@ const { expandMembers, buildIndex, findMember } = require("./memberIndex");
 const { buildResponse, handleNumberReply, getLLMResponse } = require("./responseBuilder");
 const { TOOLS } = require("./toolRegistry");
 const { executeTool } = require("./toolExecutor");
+const SessionStore = require("./sessionStore");
+const VisitorLogStore = require("./visitorLogStore");
 
 async function createApp(options = {}) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
   app.use(express.static(path.join(__dirname, "public")));
 
-  const sessionStore = Object.create(null);
+  const sessionsPath = options.sessionsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "sessions.json"));
+  const sessionStore = new SessionStore({ 
+    filePath: sessionsPath,
+    saveDelay: process.env.NODE_ENV === "test" ? 0 : 5000
+  });
+  if (sessionsPath) await sessionStore.load();
+
+  const visitorLogsPath = options.visitorLogsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "visitor_logs.json"));
+  const visitorLogStore = new VisitorLogStore({ filePath: visitorLogsPath });
+  if (visitorLogsPath) await visitorLogStore.load();
   const greetings = new Set(["hi", "hello", "hey", "help", "start"]);
 
-  let data;
-  if (options.data) {
-    data = options.data;
-  } else {
-    try {
-      const content = await fs.promises.readFile(path.join(__dirname, "member_details.json"), "utf8");
-      data = JSON.parse(content);
-    } catch (err) {
-      console.error("Failed to load member data:", err);
-      data = [];
+  const memberDataPath = options.memberDataPath || path.join(__dirname, "member_details.json");
+  let searchableCount = 0;
+
+  async function reloadMemberData() {
+    let data;
+    if (options.data && !options.forceReloadFromFile) {
+      data = options.data;
+    } else {
+      try {
+        const content = await fs.promises.readFile(memberDataPath, "utf8");
+        data = JSON.parse(content);
+      } catch (err) {
+        console.error("Failed to load member data:", err);
+        data = [];
+      }
     }
+    const expanded = expandMembers(data);
+    buildIndex(expanded);
+    searchableCount = expanded.length;
+    return searchableCount;
   }
 
-  const expanded = expandMembers(data);
-  buildIndex(expanded);
-
-  const searchableCount = expanded.length;
+  await reloadMemberData();
 
   // Setup multer for visitor photo uploads
   const uploadDir = path.join(__dirname, "public", "uploads");
@@ -62,7 +79,7 @@ async function createApp(options = {}) {
 
   // Step 2: Add Visitor entry
   app.post("/visitor/entry", (req, res) => {
-    const { mobile_number } = req.body;
+    const { mobile_number, name } = req.body;
     const numStr = String(mobile_number);
     
     // Stricter Regex: Starts with 6-9, exactly 10 digits
@@ -77,12 +94,40 @@ async function createApp(options = {}) {
         message: "Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9." 
       });
     }
+
+    // --- CHECK FOR SAME-DAY PREVIOUS REGISTRATION ---
+    const existing = visitorLogStore.findToday(numStr);
+    if (existing) {
+        console.log(`Returning visitor recognized: ${numStr}`);
+        return res.json({ 
+            status_code: 200, 
+            data: { 
+                visitor_id: existing.visitor_id,
+                already_registered: true,
+                file_path: existing.file_path
+            } 
+        });
+    }
+
     res.json({ status_code: 200, data: { visitor_id: Math.floor(Math.random() * 9000) + 1000 } });
   });
 
   // Step 3: Create Visitor Log
-  app.post("/visitor/log", (req, res) => {
-    res.json({ success: true, data: { visitor_log_id: Math.floor(Math.random() * 90000) + 10000 } });
+  app.post("/visitor/log", async (req, res) => {
+    const { visitor_id, mobile_number, name, visitor_image, member_details } = req.body;
+    const visitor_log_id = Math.floor(Math.random() * 90000) + 10000;
+
+    // Save to the persistent daily log
+    await visitorLogStore.addEntry({
+        visitor_id,
+        visitor_log_id,
+        mobile: mobile_number,
+        name,
+        file_path: visitor_image,
+        member_id: member_details?.[0]?.member_ids
+    });
+
+    res.json({ success: true, data: { visitor_log_id } });
   });
 
   // Step 4: Send FCM Notification
@@ -98,13 +143,13 @@ async function createApp(options = {}) {
     const message = typeof req.body?.message === "string" ? req.body.message : "";
     const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "default";
 
-    if (!sessionStore[sessionId]) sessionStore[sessionId] = {};
-    const session = sessionStore[sessionId];
+    const session = sessionStore.get(sessionId);
 
     const trimmed = message.trim();
 
     if (/^[1-9]$/.test(trimmed)) {
       const reply = handleNumberReply(trimmed, session);
+      sessionStore.markModified(sessionId);
       return res.json({ reply });
     }
 
@@ -141,6 +186,7 @@ async function createApp(options = {}) {
     }
 
     const responseText = buildResponse(findResult, trimmed, session);
+    sessionStore.markModified(sessionId);
     return res.json({ reply: responseText });
   });
 
@@ -153,10 +199,10 @@ async function createApp(options = {}) {
     const params = req.body?.params && typeof req.body.params === "object" ? req.body.params : {};
     const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "default";
 
-    if (!sessionStore[sessionId]) sessionStore[sessionId] = {};
-    const session = sessionStore[sessionId];
+    const session = sessionStore.get(sessionId);
 
     const result = await executeTool(toolName, params, session);
+    sessionStore.markModified(sessionId);
     res.json(result);
   });
 
@@ -164,7 +210,27 @@ async function createApp(options = {}) {
     res.json({ status: "ok", totalMembers: searchableCount });
   });
 
-  return { app, searchableCount };
+  app.post("/reload-data", async (req, res) => {
+    try {
+      const count = await reloadMemberData();
+      res.json({ success: true, totalMembers: count, message: "Member data reloaded successfully." });
+    } catch (err) {
+      console.error("Reload failed:", err);
+      res.status(500).json({ success: false, message: "Failed to reload member data." });
+    }
+  });
+
+  app.post("/session/cleanup", (req, res) => {
+    const { sessionId } = req.body;
+    if (sessionId) {
+      sessionStore.destroy(sessionId);
+      res.json({ success: true, message: `Session ${sessionId} cleaned up.` });
+    } else {
+      res.status(400).json({ success: false, message: "No sessionId provided." });
+    }
+  });
+
+  return { app, searchableCount, sessionStore, visitorLogStore };
 }
 
 function createVoiceWss(options = {}) {
@@ -174,15 +240,27 @@ function createVoiceWss(options = {}) {
     host: '0.0.0.0' // Explicitly listen on all IPv4 interfaces
   });
 
+  const sessionStore = options.sessionStore;
+
   wss.on("connection", (ws) => {
-    const session = {};
+    // Default session if no sessionId is provided
+    let session = {};
+    let currentSessionId = "default-voice";
 
     ws.on("message", async (data) => {
       const message = JSON.parse(data);
 
+      if (message.sessionId && sessionStore) {
+        currentSessionId = message.sessionId;
+        session = sessionStore.get(currentSessionId);
+      } else if (!sessionStore) {
+        // Fallback to local session if no store
+      }
+
       // Handle tool_call from frontend
       if (message.type === "tool_call") {
         const result = await executeTool(message.toolName, message.params, session);
+        if (sessionStore) sessionStore.markModified(currentSessionId);
         ws.send(
           JSON.stringify({
             type: "tool_result",
@@ -216,6 +294,7 @@ function createVoiceWss(options = {}) {
         }
 
         session.pendingList = null;
+        if (sessionStore) sessionStore.markModified(currentSessionId);
         ws.send(
           JSON.stringify({
             type: "selection_result",
