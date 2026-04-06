@@ -1,0 +1,21 @@
+{
+  "name": "virtual-assistant",
+  "version": "1.0.0",
+  "main": "server.js",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "NODE_ENV=test jest"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "dotenv": "^16.0.0",
+    "express": "^4.18.2",
+    "fuse.js": "^7.0.0",
+    "multer": "^1.4.5-lts.1",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "supertest": "^7.1.1"
+  }
+}

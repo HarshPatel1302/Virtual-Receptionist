@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual Assistant</title>
+  <script>
+    window.GEMINI_API_KEY = "AIzaSyAbOgvIaC3IAF3HA1lpUqD9cPpZEnGgzv8";
+    window.REGISTERED_TOOLS = [];
+  </script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --stop: #ef4444;
+      --bg: #0f172a;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: #ffffff;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100%;
+    }
+
+    .action-container {
+      flex-shrink: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+      background: var(--bg);
+      z-index: 20;
+    }
+
+    .action-container.active {
+      height: 220px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+    }
+
+    #main-btn {
+      width: 260px;
+      height: 260px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+      color: white;
+      font-size: 32px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 0 50px rgba(37, 99, 235, 0.4);
+      transition: all 0.3s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-transform: uppercase;
+      outline: none;
+    }
+
+    #main-btn.stop {
+      background: linear-gradient(135deg, #f87171 0%, #ef4444 100%);
+      box-shadow: 0 0 40px rgba(239, 68, 68, 0.4);
+      width: 110px;
+      height: 110px;
+      font-size: 18px;
+    }
+
+    .status-text {
+      margin-top: 15px;
+      font-size: 16px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+
+    .chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      background: #0f172a;
+      display: none;
+      flex-direction: column;
+    }
+
+    .chat.visible {
+      display: flex;
+    }
+
+    .row { display: flex; margin: 10px 0; width: 100%; }
+    .row.user { justify-content: flex-end; }
+    .row.bot { justify-content: flex-start; }
+
+    .bubble {
+      max-width: 85%;
+      padding: 14px 18px;
+      border-radius: 20px;
+      font-size: 15px;
+      line-height: 1.5;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+      word-wrap: break-word;
+    }
+
+    .bubble.user { background: #3b82f6; color: white; border-bottom-right-radius: 4px; }
+    .bubble.bot { background: #334155; color: #f1f5f9; border-bottom-left-radius: 4px; border: 1px solid #475569; }
+
+    pre { margin: 0; white-space: pre-wrap; font-family: monospace; font-size: 13px; color: #38bdf8; }
+
+    #camera-container {
+      position: fixed;
+      top: 50%; left: 50%; transform: translate(-50%, -50%);
+      z-index: 100; background: #000; border-radius: 20px; border: 2px solid #3b82f6;
+    }
+
+    .pulse { animation: pulse-ring 2s infinite; }
+    @keyframes pulse-ring {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.7); }
+      70% { transform: scale(1.03); box-shadow: 0 0 0 15px rgba(37, 99, 235, 0); }
+      100% { transform: scale(1); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="action-layer" class="action-container pulse">
+      <button id="main-btn" onclick="toggleAction()">Chat</button>
+      <div id="status" class="status-text">TAP TO START</div>
+    </div>
+
+    <div id="camera-container" style="display:none;">
+      <video id="video" width="400" height="300" autoplay></video>
+      <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
+    </div>
+
+    <main id="chat" class="chat"></main>
+  </div>
+
+  <script src="voiceClient.js"></script>
+  <script>
+    const chatEl = document.getElementById("chat");
+    const statusEl = document.getElementById("status");
+    const mainBtn = document.getElementById("main-btn");
+    const actionLayer = document.getElementById("action-layer");
+
+    let voiceClient = null;
+    let isActive = false;
+    
+    // Track current speech bubbles to merge fragments
+    let currentBubbles = { user: null, bot: null };
+
+    function toggleAction() {
+      if (!isActive) startFlow(); else stopFlow();
+    }
+
+    function getGreeting() {
+      const h = new Date().getHours();
+      let w = "Good morning";
+      if (h >= 12 && h < 17) w = "Good afternoon";
+      else if (h >= 17 || h < 5) w = "Good evening";
+      return `${w}, welcome to Greenscape Security. Please tell me your name and who you are here to visit.`;
+    }
+
+    async function startFlow() {
+      try {
+        voiceClient = new VoiceClient(
+          (t, r) => addBubble(t, r === "user" ? "user" : "bot", true),
+          (a, m) => playAudio(a, m),
+          (tn) => { statusEl.textContent = `PREPARING: ${tn.toUpperCase()}`; },
+          (s) => { statusEl.textContent = s.toUpperCase(); },
+          (tn, res) => {
+            if (tn === "register_visitor" && res.success) handleVisitorRegistration(res);
+            else if (tn === "find_member" && res.success) addBubble(JSON.stringify({request:"find_member", response:res.data||res}), "bot");
+          },
+          () => {
+            // Callback for when user starts speaking (Interruption)
+            clearPlayback();
+          }
+        );
+        await voiceClient.start();
+        isActive = true;
+        mainBtn.textContent = "Stop";
+        mainBtn.classList.add("stop");
+        actionLayer.classList.add("active");
+        actionLayer.classList.remove("pulse");
+        chatEl.classList.add("visible");
+        
+        // Trigger the initial greeting in audio via Gemini
+        voiceClient.sendText("Please greet me professionally as the Greenscape Security Assistant and ask for my name and who I am visiting.");
+      } catch (e) { statusEl.textContent = "ERROR CONNECTING"; }
+    }
+
+    function stopFlow() {
+      voiceClient?.stop(); voiceClient = null; isActive = false;
+      mainBtn.textContent = "Chat"; mainBtn.classList.remove("stop");
+      actionLayer.classList.remove("active"); actionLayer.classList.add("pulse");
+      chatEl.classList.remove("visible"); chatEl.innerHTML = "";
+      statusEl.textContent = "TAP TO START";
+      currentBubbles = { user: null, bot: null };
+    }
+
+    function addBubble(text, who, isTranscript = false) {
+      if (isTranscript) {
+        let bubble = currentBubbles[who];
+        
+        if (!bubble) {
+          const row = document.createElement("div");
+          row.className = `row ${who}`;
+          bubble = document.createElement("div");
+          bubble.className = `bubble ${who}`;
+          row.appendChild(bubble);
+          chatEl.appendChild(row);
+          currentBubbles[who] = bubble;
+          
+          // Clear other side's bubble when someone new starts talking
+          const other = who === "user" ? "bot" : "user";
+          currentBubbles[other] = null;
+        }
+
+        // Gemini user transcripts are cumulative (sentence builds up)
+        // Gemini bot transcripts are fragments (need to be appended)
+        if (who === "user") {
+          bubble.textContent = text;
+        } else {
+          // Only append if it's not already there (simple de-dupe)
+          if (!bubble.textContent.endsWith(text)) {
+            bubble.textContent += text;
+          }
+        }
+        
+        setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
+        return;
+      }
+
+      // Reset turn tracking for non-transcript results (JSON, Greetings)
+      currentBubbles.user = null;
+      currentBubbles.bot = null;
+
+      const row = document.createElement("div");
+      row.className = `row ${who}`;
+      const bubble = document.createElement("div");
+      bubble.className = `bubble ${who}`;
+
+      if (text.trim().startsWith("{") || text.trim().startsWith("[")) {
+        try {
+          const json = JSON.parse(text);
+          const pre = document.createElement("pre");
+          pre.textContent = JSON.stringify(json, null, 2);
+          bubble.appendChild(pre);
+        } catch (e) { bubble.textContent = text; }
+      } else {
+        bubble.textContent = text;
+      }
+
+      row.appendChild(bubble);
+      chatEl.appendChild(row);
+      setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
+    }
+
+    async function handleVisitorRegistration(toolResult) {
+      const s = {
+        visitor_name: toolResult.visitor_info.name,
+        visitor_mobile: toolResult.visitor_info.mobile,
+        coming_from: toolResult.visitor_info.coming_from,
+        purpose: toolResult.visitor_info.purpose,
+        member_details: [toolResult.member_info]
+      };
+      try {
+        const img = await capturePhoto();
+        statusEl.textContent = "PROCESSING...";
+        s.file_path = await uploadImage(img, s.visitor_mobile);
+        s.visitor_id = await addVisitor(s);
+        s.visitor_log_id = await addVisitorLog(s);
+        const fcm = await sendFCM(s);
+        addBubble(JSON.stringify({
+          request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
+          response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
+        }), "bot");
+        statusEl.textContent = "REGISTRATION COMPLETE";
+      } catch (err) { addBubble(JSON.stringify({ error: err.message }), "bot"); }
+    }
+
+    async function capturePhoto() {
+      const container = document.getElementById("camera-container");
+      const video = document.getElementById("video");
+      const canvas = document.getElementById("canvas");
+      container.style.display = "block";
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      await new Promise(r => setTimeout(r, 2000));
+      canvas.getContext("2d").drawImage(video, 0, 0, 400, 300);
+      stream.getTracks().forEach(t => t.stop());
+      container.style.display = "none";
+      return new Promise(res => {
+        canvas.toBlob(b => res(new File([b], "v.jpg", {type:"image/jpeg"})), "image/jpeg");
+      });
+    }
+
+    const uploadImage = async (f, m) => {
+      const fd = new FormData(); fd.append("file", f); fd.append("mobile", m);
+      const r = await fetch("/visitor/uploadFile", {method:"POST", body:fd});
+      const d = await r.json(); return d.data.file_path;
+    };
+
+    const addVisitor = async (s) => {
+      const r = await fetch("/visitor/entry", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({name:s.visitor_name, mobile_number:s.visitor_mobile, visitor_image:s.file_path, coming_from:s.coming_from})
+      });
+      const d = await r.json(); return d.data.visitor_id;
+    };
+
+    const addVisitorLog = async (s) => {
+      const r = await fetch("/visitor/log", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({visitor_id:s.visitor_id, visitor_purpose_category_id: s.purpose === "Delivery" ? 2 : 1, visitor_coming_from:s.coming_from, member_details:s.member_details})
+      });
+      const d = await r.json(); return d.data.visitor_log_id;
+    };
+
+    const sendFCM = async (s) => {
+      const r = await fetch("/visitor/sendFcmNotification", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({name:s.visitor_name, visitor_id:s.visitor_id, visitor_log_id:s.visitor_log_id, member_id: s.member_details[0].member_ids})
+      });
+      return await r.json();
+    };
+
+    let playbackContext = null;
+    let nextPlaybackTime = 0;
+    let activeSources = [];
+
+    function clearPlayback() {
+      activeSources.forEach(s => {
+        try { s.stop(); } catch(e) {}
+      });
+      activeSources = [];
+      nextPlaybackTime = 0;
+    }
+
+    function playAudio(base64, mime) {
+      if (!playbackContext) playbackContext = new AudioContext();
+      
+      // If we are significantly behind, reset the clock
+      if (playbackContext.currentTime > nextPlaybackTime) {
+        nextPlaybackTime = playbackContext.currentTime;
+      }
+
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      
+      if (mime.includes("audio/pcm")) {
+        const rate = parseInt(mime.match(/rate=(\d+)/)?.[1] || "24000");
+        const int16 = new Int16Array(bytes.buffer);
+        const float32 = new Float32Array(int16.length);
+        for(let i=0; i<int16.length; i++) float32[i] = int16[i]/32768;
+        
+        const buffer = playbackContext.createBuffer(1, float32.length, rate);
+        buffer.getChannelData(0).set(float32);
+        
+        const source = playbackContext.createBufferSource();
+        source.buffer = buffer;
+        source.connect(playbackContext.destination);
+        
+        const startTime = Math.max(playbackContext.currentTime + 0.05, nextPlaybackTime);
+        source.start(startTime);
+        nextPlaybackTime = startTime + buffer.duration;
+        
+        activeSources.push(source);
+        source.onended = () => {
+          activeSources = activeSources.filter(s => s !== source);
+        };
+      }
+    }
+
+    async function loadTools() {
+      const r = await fetch("/tools");
+      const d = await r.json(); window.REGISTERED_TOOLS = d.tools;
+    }
+    window.onload = loadTools;
+  </script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# Environment variables (NEVER push secrets!)
+.env
+
+# Node modules
+node_modules/
+
+# OS files
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# Skill/agent cache files
+skills-lock.json
+
+# Test coverage
+coverage/
+
+# Uplaod photos
+uploads/
