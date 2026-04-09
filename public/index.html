@@ -415,7 +415,15 @@
     const addVisitorLog = async (s) => {
       const r = await fetch("/visitor/log", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({visitor_id:s.visitor_id, visitor_purpose_category_id: s.purpose === "Delivery" ? 2 : 1, visitor_coming_from:s.coming_from, member_details:s.member_details})
+        body: JSON.stringify({
+          visitor_id: s.visitor_id, 
+          mobile_number: s.visitor_mobile,
+          name: s.visitor_name,
+          visitor_purpose_category_id: s.purpose === "Delivery" ? 2 : 1, 
+          visitor_coming_from: s.coming_from, 
+          visitor_image: s.file_path,
+          member_details: s.member_details
+        })
       });
       const d = await r.json(); return d.data.visitor_log_id;
     };

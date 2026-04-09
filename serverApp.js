@@ -54,6 +54,8 @@ async function createApp(options = {}) {
 
   await reloadMemberData();
 
+  const pendingRegistrations = new Map(); // Track active flows to prevent duplicates
+
   // Setup multer for visitor photo uploads
   const uploadDir = path.join(__dirname, "public", "uploads");
   if (!fs.existsSync(uploadDir)) {
@@ -109,23 +111,46 @@ async function createApp(options = {}) {
         });
     }
 
-    res.json({ status_code: 200, data: { visitor_id: Math.floor(Math.random() * 9000) + 1000 } });
+    // --- CHECK PENDING (ACTIVE FLOWS) ---
+    if (pendingRegistrations.has(numStr)) {
+        console.log(`Using pending registration for ${numStr}`);
+        return res.json({ status_code: 200, data: { visitor_id: pendingRegistrations.get(numStr) } });
+    }
+
+    const newVisitorId = Math.floor(Math.random() * 9000) + 1000;
+    pendingRegistrations.set(numStr, newVisitorId);
+    // Remove from pending after 30 seconds (safety cleanup)
+    const cleanupMs = process.env.NODE_ENV === "test" ? 10 : 30000;
+    setTimeout(() => pendingRegistrations.delete(numStr), cleanupMs);
+
+    res.json({ status_code: 200, data: { visitor_id: newVisitorId } });
   });
 
   // Step 3: Create Visitor Log
   app.post("/visitor/log", async (req, res) => {
     const { visitor_id, mobile_number, name, visitor_image, member_details } = req.body;
+    const numStr = String(mobile_number);
+
+    // --- SAFETY GUARD: Don't create duplicate logs if already registered today ---
+    const existing = visitorLogStore.findToday(numStr);
+    if (existing) {
+        console.log(`Duplicate log prevented for ${numStr}`);
+        return res.json({ success: true, data: { visitor_log_id: existing.visitor_log_id, already_logged: true } });
+    }
+
     const visitor_log_id = Math.floor(Math.random() * 90000) + 10000;
 
     // Save to the persistent daily log
     await visitorLogStore.addEntry({
         visitor_id,
         visitor_log_id,
-        mobile: mobile_number,
+        mobile: numStr,
         name,
         file_path: visitor_image,
         member_id: member_details?.[0]?.member_ids
     });
+
+    pendingRegistrations.delete(numStr); // Cleanup pending
 
     res.json({ success: true, data: { visitor_log_id } });
   });

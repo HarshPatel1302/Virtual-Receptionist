@@ -11,8 +11,12 @@ class SessionStore {
     this.isDirty = false;
     this.ttl = options.ttl || 15 * 60 * 1000; // 15 minutes
     
-    // Periodically clean up expired sessions
-    this.cleanupInterval = setInterval(() => this.cleanup(), 5 * 60 * 1000); // Every 5 mins
+    // Periodically clean up expired sessions (not in test)
+    if (process.env.NODE_ENV !== "test") {
+      this.cleanupInterval = setInterval(() => this.cleanup(), 5 * 60 * 1000); // Every 5 mins
+    } else {
+      this.cleanupInterval = null;
+    }
   }
 
   async load() {

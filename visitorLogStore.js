@@ -56,23 +56,36 @@ class VisitorLogStore {
   }
 
   getTodayDate() {
-    return new Date().toISOString().split("T")[0]; // YYYY-MM-DD
+    // Use Local Date (YYYY-MM-DD) instead of UTC to avoid midnight boundary issues
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 
   findToday(mobileNumber) {
     const today = this.getTodayDate();
-    return this.logs.find(log => log.mobile === String(mobileNumber) && log.date === today);
+    const numStr = String(mobileNumber).trim();
+    const found = this.logs.find(log => log.mobile === numStr && log.date === today);
+    console.log(`Checking log for ${numStr} on ${today}: ${found ? 'FOUND' : 'NOT FOUND'}`);
+    return found;
   }
 
   async addEntry(entry) {
     const today = this.getTodayDate();
     const newEntry = {
       ...entry,
-      mobile: String(entry.mobile),
+      mobile: String(entry.mobile).trim(),
       date: today,
       timestamp: new Date().toISOString()
     };
-    this.logs.push(newEntry);
+    
+    // Avoid duplicates in memory before saving
+    if (!this.logs.find(l => l.visitor_log_id === newEntry.visitor_log_id)) {
+        this.logs.push(newEntry);
+    }
+    
     await this.save();
     return newEntry;
   }
