@@ -34,6 +34,46 @@
       width: 100%;
     }
 
+    .screen {
+      display: none;
+      height: 100vh;
+      width: 100%;
+    }
+
+    .screen.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .auth-page {
+      height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      box-sizing: border-box;
+      gap: 14px;
+    }
+
+    .auth-title {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      color: #f1f5f9;
+    }
+
+    .auth-subtitle {
+      margin: 0;
+      font-size: 13px;
+      color: #94a3b8;
+      text-align: center;
+      max-width: 820px;
+      line-height: 1.4;
+    }
+
     .action-container {
       flex-shrink: 0;
       height: 100%;
@@ -237,73 +277,100 @@
       100% { transform: scale(1); }
     }
   </style>
-</head>
-<body>
-  <div class="app">
-    <div id="action-layer" class="action-container pulse">
-      <div id="auth-panel" class="auth-panel">
-	        <div class="auth-row">
-	          <div class="auth-field">
-	            <label for="auth-base-url">Auth Base URL</label>
-	            <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api" autocomplete="url" />
-	          </div>
-	          <div class="auth-field">
-	            <label for="visitor-base-url">Visitor API Base URL</label>
-	            <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api" autocomplete="url" />
-	          </div>
-	          <div class="auth-field">
-	            <label for="auth-username">Username</label>
-	            <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
-	          </div>
-          <div class="auth-field">
-            <label for="auth-password">Password</label>
-            <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" />
+	</head>
+	<body>
+	  <div class="app">
+      <section id="auth-screen" class="screen active">
+        <div class="auth-page">
+          <h1 class="auth-title">Virtual Assistant</h1>
+          <p class="auth-subtitle">
+            Please login first. After login, continue to the dashboard to start the voice/chat flow.
+          </p>
+          <div id="auth-panel" class="auth-panel">
+            <div class="auth-row">
+              <div class="auth-field">
+                <label for="auth-base-url">Auth Base URL</label>
+                <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api" autocomplete="url" />
+              </div>
+              <div class="auth-field">
+                <label for="visitor-base-url">Visitor API Base URL</label>
+                <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api" autocomplete="url" />
+              </div>
+              <div class="auth-field">
+                <label for="auth-username">Username</label>
+                <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
+              </div>
+              <div class="auth-field">
+                <label for="auth-password">Password</label>
+                <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" />
+              </div>
+              <div class="auth-actions">
+                <button id="auth-login" class="auth-btn primary" type="button">Login</button>
+              </div>
+              <div class="auth-actions">
+                <button id="auth-logout" class="auth-btn danger" type="button">Logout</button>
+              </div>
+            </div>
+            <div class="auth-row secondary">
+              <div class="auth-field">
+                <label for="gemini-key">Gemini API Key (Voice)</label>
+                <input id="gemini-key" type="password" placeholder="Paste key for voice mode" autocomplete="off" />
+              </div>
+              <div class="auth-actions">
+                <button id="gemini-key-save" class="auth-btn" type="button">Save Key</button>
+              </div>
+              <div class="auth-actions">
+                <button id="gemini-key-clear" class="auth-btn danger" type="button">Clear Key</button>
+              </div>
+            </div>
+            <div class="auth-meta">
+              <div><strong>Status:</strong> <span id="auth-status">Not logged in</span></div>
+              <div><strong>Token:</strong> <span id="auth-token">—</span></div>
+            </div>
           </div>
-          <div class="auth-actions">
-            <button id="auth-login" class="auth-btn primary" type="button">Login</button>
-          </div>
-          <div class="auth-actions">
-            <button id="auth-logout" class="auth-btn danger" type="button">Logout</button>
+          <div class="auth-actions" style="width: min(920px, calc(100% - 40px));">
+            <button id="auth-continue" class="auth-btn primary" type="button">Continue to Dashboard</button>
           </div>
         </div>
-        <div class="auth-row secondary">
-          <div class="auth-field">
-            <label for="gemini-key">Gemini API Key (Voice)</label>
-            <input id="gemini-key" type="password" placeholder="Paste key for voice mode" autocomplete="off" />
-          </div>
-          <div class="auth-actions">
-            <button id="gemini-key-save" class="auth-btn" type="button">Save Key</button>
-          </div>
-          <div class="auth-actions">
-            <button id="gemini-key-clear" class="auth-btn danger" type="button">Clear Key</button>
-          </div>
+      </section>
+
+      <section id="dashboard-screen" class="screen">
+        <div id="action-layer" class="action-container pulse">
+          <button id="main-btn" onclick="toggleAction()">Chat</button>
+          <div id="status" class="status-text">TAP TO START</div>
         </div>
-        <div class="auth-meta">
-          <div><strong>Status:</strong> <span id="auth-status">Not logged in</span></div>
-          <div><strong>Token:</strong> <span id="auth-token">—</span></div>
+
+        <div id="camera-container" style="display:none;">
+          <video id="video" width="400" height="300" autoplay></video>
+          <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
         </div>
-      </div>
-      <button id="main-btn" onclick="toggleAction()">Chat</button>
-      <div id="status" class="status-text">TAP TO START</div>
-    </div>
 
-    <div id="camera-container" style="display:none;">
-      <video id="video" width="400" height="300" autoplay></video>
-      <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
-    </div>
+        <main id="chat" class="chat"></main>
+      </section>
+	  </div>
 
-    <main id="chat" class="chat"></main>
-  </div>
+	  <script src="voiceClient.js"></script>
+	  <script>
+	    const chatEl = document.getElementById("chat");
+	    const statusEl = document.getElementById("status");
+	    const mainBtn = document.getElementById("main-btn");
+	    const actionLayer = document.getElementById("action-layer");
+      const authScreen = document.getElementById("auth-screen");
+      const dashboardScreen = document.getElementById("dashboard-screen");
+      const continueBtn = document.getElementById("auth-continue");
 
-  <script src="voiceClient.js"></script>
-  <script>
-    const chatEl = document.getElementById("chat");
-    const statusEl = document.getElementById("status");
-    const mainBtn = document.getElementById("main-btn");
-    const actionLayer = document.getElementById("action-layer");
+	    let voiceClient = null;
+	    let isActive = false;
 
-    let voiceClient = null;
-    let isActive = false;
+      function setScreen(name) {
+        const isAuth = name === "auth";
+        if (authScreen) authScreen.classList.toggle("active", isAuth);
+        if (dashboardScreen) dashboardScreen.classList.toggle("active", !isAuth);
+
+        if (isAuth && isActive) {
+          stopFlow();
+        }
+      }
 	    function getAuthConfig() {
 	      return {
 	        baseUrl: localStorage.getItem("authBaseUrl") || "",
@@ -328,15 +395,16 @@
       return `${t.slice(0, 6)}…${t.slice(-4)}`;
     }
 
-    function updateAuthUi() {
-      const cfg = getAuthConfig();
-      const statusEl = document.getElementById("auth-status");
-      const tokenEl = document.getElementById("auth-token");
-      if (!statusEl || !tokenEl) return;
+	    function updateAuthUi() {
+	      const cfg = getAuthConfig();
+	      const statusEl = document.getElementById("auth-status");
+	      const tokenEl = document.getElementById("auth-token");
+	      if (!statusEl || !tokenEl) return;
 
-      statusEl.textContent = cfg.token ? "Logged in" : "Not logged in";
-      tokenEl.textContent = cfg.token ? maskToken(cfg.token) : "—";
-    }
+	      statusEl.textContent = cfg.token ? "Logged in" : "Not logged in";
+	      tokenEl.textContent = cfg.token ? maskToken(cfg.token) : "—";
+        if (continueBtn) continueBtn.disabled = !cfg.token;
+	    }
 
 	    async function handleLoginClick() {
 	      const baseUrlInput = document.getElementById("auth-base-url");
@@ -358,11 +426,12 @@
       try {
         if (loginBtn) loginBtn.disabled = true;
         Auth.setBaseUrl(baseUrl);
-        Auth.setHeader("Authorization", "Bearer");
-        await Auth.login(username, password);
-        updateAuthUi();
-        alert("Login successful.");
-      } catch (err) {
+	        Auth.setHeader("Authorization", "Bearer");
+	        await Auth.login(username, password);
+	        updateAuthUi();
+	        alert("Login successful.");
+          setScreen("dashboard");
+	      } catch (err) {
         console.error(err);
         updateAuthUi();
         alert(err?.message || "Login failed.");
@@ -371,11 +440,12 @@
       }
     }
 
-    function handleLogoutClick() {
-      Auth.clear();
-      updateAuthUi();
-      alert("Logged out.");
-    }
+	    function handleLogoutClick() {
+	      Auth.clear();
+	      updateAuthUi();
+	      alert("Logged out.");
+        setScreen("auth");
+	    }
 
 	    function initAuthUi() {
 	      const baseUrlInput = document.getElementById("auth-base-url");
@@ -428,8 +498,17 @@
       if (usernameInput) usernameInput.addEventListener("keydown", submitOnEnter);
       if (passwordInput) passwordInput.addEventListener("keydown", submitOnEnter);
 
-      updateAuthUi();
-    }
+	      updateAuthUi();
+        setScreen("auth");
+
+        if (continueBtn) {
+          continueBtn.addEventListener("click", () => {
+            const cfg2 = getAuthConfig();
+            if (!cfg2.token) return alert("Please login first.");
+            setScreen("dashboard");
+          });
+        }
+	    }
 
 	    function resolveAuthUrl(pathname) {
 	      const cfg = getAuthConfig();

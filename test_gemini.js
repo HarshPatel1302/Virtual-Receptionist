@@ -2,7 +2,11 @@ require("dotenv").config();
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 async function testGemini() {
-  const key = process.env.GEMINI_API_KEY || "AIzaSyAbOgvIaC3IAF3HA1lpUqD9cPpZEnGgzv8";
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) {
+    console.error("FAILURE: GEMINI_API_KEY is not set in environment.");
+    process.exit(1);
+  }
   console.log("Testing Gemini API Key:", key.substring(0, 10) + "...");
   
   try {
