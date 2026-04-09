@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Virtual Assistant</title>
   <script>
-    window.GEMINI_API_KEY = "AIzaSyAbOgvIaC3IAF3HA1lpUqD9cPpZEnGgzv8";
+    // Gemini Live key is loaded from localStorage (do not hardcode keys in the UI).
+    window.GEMINI_API_KEY = localStorage.getItem("geminiApiKey") || "";
     window.REGISTERED_TOOLS = [];
   </script>
   <style>
@@ -49,6 +50,112 @@
       height: 220px;
       background: #1e293b;
       border-bottom: 1px solid #334155;
+    }
+
+    .auth-panel {
+      width: min(920px, calc(100% - 40px));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 18px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(51, 65, 85, 0.55);
+      border: 1px solid rgba(71, 85, 105, 0.8);
+      backdrop-filter: blur(6px);
+    }
+
+    .auth-row {
+      display: grid;
+      grid-template-columns: 1.2fr 1.2fr 1fr 1fr auto auto;
+      gap: 10px;
+      width: 100%;
+      align-items: center;
+    }
+
+    .auth-row.secondary {
+      grid-template-columns: 1.2fr 1fr auto;
+    }
+
+    .auth-row label {
+      font-size: 12px;
+      color: #94a3b8;
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    .auth-field input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      outline: none;
+      font-size: 14px;
+    }
+
+    .auth-field input::placeholder {
+      color: #64748b;
+    }
+
+    .auth-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+    }
+
+    .auth-btn {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: #0b1220;
+      color: #e2e8f0;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .auth-btn.primary {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: #ffffff;
+    }
+
+    .auth-btn.danger {
+      background: #ef4444;
+      border-color: #ef4444;
+      color: #ffffff;
+    }
+
+    .auth-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: #94a3b8;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .auth-meta strong {
+      color: #e2e8f0;
+    }
+
+    @media (max-width: 900px) {
+      .auth-row {
+        grid-template-columns: 1fr;
+      }
+      .auth-actions {
+        justify-content: stretch;
+      }
+      .auth-btn {
+        width: 100%;
+      }
+      .auth-meta {
+        flex-direction: column;
+      }
     }
 
     #main-btn {
@@ -134,6 +241,48 @@
 <body>
   <div class="app">
     <div id="action-layer" class="action-container pulse">
+      <div id="auth-panel" class="auth-panel">
+	        <div class="auth-row">
+	          <div class="auth-field">
+	            <label for="auth-base-url">Auth Base URL</label>
+	            <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api" autocomplete="url" />
+	          </div>
+	          <div class="auth-field">
+	            <label for="visitor-base-url">Visitor API Base URL</label>
+	            <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api" autocomplete="url" />
+	          </div>
+	          <div class="auth-field">
+	            <label for="auth-username">Username</label>
+	            <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
+	          </div>
+          <div class="auth-field">
+            <label for="auth-password">Password</label>
+            <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" />
+          </div>
+          <div class="auth-actions">
+            <button id="auth-login" class="auth-btn primary" type="button">Login</button>
+          </div>
+          <div class="auth-actions">
+            <button id="auth-logout" class="auth-btn danger" type="button">Logout</button>
+          </div>
+        </div>
+        <div class="auth-row secondary">
+          <div class="auth-field">
+            <label for="gemini-key">Gemini API Key (Voice)</label>
+            <input id="gemini-key" type="password" placeholder="Paste key for voice mode" autocomplete="off" />
+          </div>
+          <div class="auth-actions">
+            <button id="gemini-key-save" class="auth-btn" type="button">Save Key</button>
+          </div>
+          <div class="auth-actions">
+            <button id="gemini-key-clear" class="auth-btn danger" type="button">Clear Key</button>
+          </div>
+        </div>
+        <div class="auth-meta">
+          <div><strong>Status:</strong> <span id="auth-status">Not logged in</span></div>
+          <div><strong>Token:</strong> <span id="auth-token">—</span></div>
+        </div>
+      </div>
       <button id="main-btn" onclick="toggleAction()">Chat</button>
       <div id="status" class="status-text">TAP TO START</div>
     </div>
@@ -155,6 +304,206 @@
 
     let voiceClient = null;
     let isActive = false;
+	    function getAuthConfig() {
+	      return {
+	        baseUrl: localStorage.getItem("authBaseUrl") || "",
+	        visitorBaseUrl: localStorage.getItem("visitorBaseUrl") || "",
+	        token: localStorage.getItem("authToken") || "",
+	        headerName: localStorage.getItem("authHeaderName") || "Authorization",
+	        headerPrefix: localStorage.getItem("authHeaderPrefix") || "Bearer",
+	      };
+	    }
+
+    function authHeaders() {
+      const cfg = getAuthConfig();
+      if (!cfg.token) return {};
+      const value = cfg.headerPrefix ? `${cfg.headerPrefix} ${cfg.token}` : cfg.token;
+      return { [cfg.headerName]: value };
+    }
+
+    function maskToken(token) {
+      const t = String(token || "");
+      if (!t) return "—";
+      if (t.length <= 10) return `${t.slice(0, 3)}…${t.slice(-2)}`;
+      return `${t.slice(0, 6)}…${t.slice(-4)}`;
+    }
+
+    function updateAuthUi() {
+      const cfg = getAuthConfig();
+      const statusEl = document.getElementById("auth-status");
+      const tokenEl = document.getElementById("auth-token");
+      if (!statusEl || !tokenEl) return;
+
+      statusEl.textContent = cfg.token ? "Logged in" : "Not logged in";
+      tokenEl.textContent = cfg.token ? maskToken(cfg.token) : "—";
+    }
+
+	    async function handleLoginClick() {
+	      const baseUrlInput = document.getElementById("auth-base-url");
+	      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
+	      const usernameInput = document.getElementById("auth-username");
+	      const passwordInput = document.getElementById("auth-password");
+	      const loginBtn = document.getElementById("auth-login");
+
+	      const baseUrl = String(baseUrlInput?.value || "").trim();
+	      const visitorBaseUrl = String(visitorBaseUrlInput?.value || "").trim();
+	      const username = String(usernameInput?.value || "").trim();
+	      const password = String(passwordInput?.value || "");
+
+	      if (!baseUrl) return alert("Please enter Auth Base URL.");
+	      if (visitorBaseUrl) localStorage.setItem("visitorBaseUrl", visitorBaseUrl);
+	      if (!username) return alert("Please enter username.");
+	      if (!password) return alert("Please enter password.");
+
+      try {
+        if (loginBtn) loginBtn.disabled = true;
+        Auth.setBaseUrl(baseUrl);
+        Auth.setHeader("Authorization", "Bearer");
+        await Auth.login(username, password);
+        updateAuthUi();
+        alert("Login successful.");
+      } catch (err) {
+        console.error(err);
+        updateAuthUi();
+        alert(err?.message || "Login failed.");
+      } finally {
+        if (loginBtn) loginBtn.disabled = false;
+      }
+    }
+
+    function handleLogoutClick() {
+      Auth.clear();
+      updateAuthUi();
+      alert("Logged out.");
+    }
+
+	    function initAuthUi() {
+	      const baseUrlInput = document.getElementById("auth-base-url");
+	      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
+	      const usernameInput = document.getElementById("auth-username");
+	      const passwordInput = document.getElementById("auth-password");
+	      const loginBtn = document.getElementById("auth-login");
+	      const logoutBtn = document.getElementById("auth-logout");
+	      const geminiKeyInput = document.getElementById("gemini-key");
+      const geminiSaveBtn = document.getElementById("gemini-key-save");
+      const geminiClearBtn = document.getElementById("gemini-key-clear");
+
+	      const cfg = getAuthConfig();
+	      if (baseUrlInput) baseUrlInput.value = cfg.baseUrl || "https://societybackend.cubeone.in/api";
+	      if (visitorBaseUrlInput) visitorBaseUrlInput.value = cfg.visitorBaseUrl || "https://stggateapi.cubeone.in/api";
+
+	      if (loginBtn) loginBtn.addEventListener("click", handleLoginClick);
+	      if (logoutBtn) logoutBtn.addEventListener("click", handleLogoutClick);
+
+	      if (visitorBaseUrlInput) {
+	        visitorBaseUrlInput.addEventListener("change", () => {
+	          localStorage.setItem("visitorBaseUrl", String(visitorBaseUrlInput.value || "").trim());
+	        });
+	      }
+
+      if (geminiKeyInput) {
+        geminiKeyInput.value = localStorage.getItem("geminiApiKey") || "";
+      }
+      if (geminiSaveBtn) {
+        geminiSaveBtn.addEventListener("click", () => {
+          const key = String(geminiKeyInput?.value || "").trim();
+          if (!key) return alert("Please paste Gemini API key.");
+          localStorage.setItem("geminiApiKey", key);
+          window.GEMINI_API_KEY = key;
+          alert("Gemini key saved. Start Chat again.");
+        });
+      }
+      if (geminiClearBtn) {
+        geminiClearBtn.addEventListener("click", () => {
+          localStorage.removeItem("geminiApiKey");
+          window.GEMINI_API_KEY = "";
+          if (geminiKeyInput) geminiKeyInput.value = "";
+          alert("Gemini key cleared.");
+        });
+      }
+
+      const submitOnEnter = (e) => {
+        if (e.key === "Enter") handleLoginClick();
+      };
+      if (usernameInput) usernameInput.addEventListener("keydown", submitOnEnter);
+      if (passwordInput) passwordInput.addEventListener("keydown", submitOnEnter);
+
+      updateAuthUi();
+    }
+
+	    function resolveAuthUrl(pathname) {
+	      const cfg = getAuthConfig();
+	      if (!cfg.baseUrl) return pathname;
+	      return new URL(String(pathname).replace(/^\//, ""), cfg.baseUrl.replace(/\/+$/, "") + "/").toString();
+	    }
+
+	    function resolveVisitorUrl(pathname) {
+	      const cfg = getAuthConfig();
+	      if (!cfg.visitorBaseUrl) return pathname;
+	      return new URL(String(pathname).replace(/^\//, ""), cfg.visitorBaseUrl.replace(/\/+$/, "") + "/").toString();
+	    }
+
+    async function loginAndStoreToken({ username, password }) {
+      const url = resolveAuthUrl("/login");
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const raw = await res.text();
+      let json;
+      try {
+        json = raw ? JSON.parse(raw) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Login failed (${res.status}). Response: ${raw.slice(0, 500)}`);
+      }
+
+      const token =
+        json?.token ??
+        json?.access_token ??
+        json?.data?.token ??
+        json?.data?.access_token ??
+        json?.result?.token ??
+        json?.result?.access_token ??
+        null;
+
+      if (!token) {
+        throw new Error(`Login succeeded but token field not found. Response: ${raw.slice(0, 800)}`);
+      }
+
+      localStorage.setItem("authToken", String(token));
+      return String(token);
+    }
+
+    // Console helpers (no UI added):
+    // - localStorage.setItem("authBaseUrl", "https://societybackend.cubeone.in/api")
+    // - await window.Auth.login("917666755466", "123456789")
+    window.Auth = {
+      setBaseUrl(url) {
+        localStorage.setItem("authBaseUrl", String(url || ""));
+      },
+      setHeader(name, prefix = "Bearer") {
+        localStorage.setItem("authHeaderName", String(name || "Authorization"));
+        localStorage.setItem("authHeaderPrefix", String(prefix || ""));
+      },
+      getToken() {
+        return localStorage.getItem("authToken") || "";
+      },
+      setToken(token) {
+        localStorage.setItem("authToken", String(token || ""));
+      },
+      clear() {
+        localStorage.removeItem("authToken");
+      },
+      async login(username, password) {
+        return await loginAndStoreToken({ username, password });
+      },
+    };
     
     // Track current speech bubbles to merge fragments
     let currentBubbles = { user: null, bot: null };
@@ -193,6 +542,9 @@
 
     async function startFlow() {
       try {
+        // Ensure latest key is set before VoiceClient connects to Gemini.
+        window.GEMINI_API_KEY = localStorage.getItem("geminiApiKey") || "";
+
         const sessionId = "v-" + Math.random().toString(36).substring(2, 9);
         voiceClient = new VoiceClient(
           sessionId,
@@ -315,7 +667,7 @@
       setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
     }
 
-    async function handleVisitorRegistration(toolResult) {
+	    async function handleVisitorRegistration(toolResult) {
       // Sync to voiceClient state so it remembers after refresh
       if (voiceClient) {
         voiceClient.sessionData.visitor_name = toolResult.visitor_info.name;
@@ -323,44 +675,61 @@
         voiceClient.sessionData.member_name = toolResult.member_info.name;
       }
 
-      const s = {
-        visitor_name: toolResult.visitor_info.name,
-        visitor_mobile: toolResult.visitor_info.mobile,
-        coming_from: toolResult.visitor_info.coming_from,
-        purpose: toolResult.visitor_info.purpose,
-        member_details: [toolResult.member_info]
-      };
-      try {
-        statusEl.textContent = "VERIFYING ENTRY...";
-        
-        // 1. Check entry and see if already registered today
-        const entryRes = await (await fetch("/visitor/entry", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mobile_number: s.visitor_mobile, name: s.visitor_name })
-        })).json();
+	      const s = {
+	        visitor_name: toolResult.visitor_info.name,
+	        visitor_mobile: toolResult.visitor_info.mobile,
+	        coming_from: toolResult.visitor_info.coming_from,
+	        purpose: toolResult.visitor_info.purpose,
+	        member_details: (() => {
+	          const m = toolResult.member_info || {};
+	          return [
+	            {
+	              name: m.name,
+	              unit_id: m.unit_id,
+	              member_ids: m.member_ids,
+	              building_unit: m.building_unit || m.buildingUnit || m.unit_id || "",
+	              mobile_number: m.mobile_number || m.member_mobile_number || "",
+	            },
+	          ];
+	        })()
+	      };
+	      try {
+	        statusEl.textContent = "VERIFYING ENTRY...";
 
-        if (entryRes.data.already_registered) {
-            addBubble("Welcome back! You are already registered for today.", "bot");
-            s.visitor_id = entryRes.data.visitor_id;
-            s.file_path = entryRes.data.file_path;
-        } else {
-            // New visitor - need photo
-            const img = await capturePhoto();
-            statusEl.textContent = "UPLOADING PHOTO...";
-            s.file_path = await uploadImage(img, s.visitor_mobile);
-            s.visitor_id = entryRes.data.visitor_id;
-        }
+	        // REQUIRED FLOW:
+	        // 1) uploadFile -> 2) entry -> 3) log -> 4) sendFcmNotification
+	        const img = await capturePhoto();
+	        statusEl.textContent = "UPLOADING PHOTO...";
+	        s.file_path = await uploadImage(img);
 
-        // 2. Add Log
-        s.visitor_log_id = await addVisitorLog(s);
-        
-        // 3. Notify Member
-        const fcm = await sendFCM(s);
-        
-        addBubble(JSON.stringify({
-          request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
-          response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
-        }), "bot");
+	        statusEl.textContent = "CREATING ENTRY...";
+	        const entryRes = await (await fetch(resolveVisitorUrl("/visitor/entry"), {
+	          method: "POST",
+	          headers: { "Content-Type": "application/json", ...authHeaders() },
+	          body: JSON.stringify({
+	            mobile_number: s.visitor_mobile,
+	            name: s.visitor_name,
+	            visitor_image: s.file_path,
+	          }),
+	        })).json();
+
+	        s.visitor_id = entryRes?.data?.visitor_id ?? entryRes?.visitor_id ?? entryRes?.data?.id ?? null;
+	        if (!s.visitor_id) throw new Error("Visitor entry failed: visitor_id missing in response.");
+
+	        statusEl.textContent = "CREATING LOG...";
+	        const logRes = await addVisitorLog(s);
+	        s.visitor_log_id = logRes.visitor_log_id;
+	        s.visitor_check_in = logRes.in_time;
+	        s.user_id = logRes.user_id;
+	        s.purpose_category = logRes.purpose_category;
+
+	        statusEl.textContent = "NOTIFYING MEMBER...";
+	        const fcm = await sendFCM(s);
+	        
+	        addBubble(JSON.stringify({
+	          request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
+	          response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
+	        }), "bot");
 
         statusEl.textContent = "REGISTRATION COMPLETE";
         sounds.success();
@@ -396,45 +765,100 @@
       return new Promise(res => {
         canvas.toBlob(b => res(new File([b], "v.jpg", {type:"image/jpeg"})), "image/jpeg");
       });
-    }
+	    }
 
-    const uploadImage = async (f, m) => {
-      const fd = new FormData(); fd.append("file", f); fd.append("mobile", m);
-      const r = await fetch("/visitor/uploadFile", {method:"POST", body:fd});
-      const d = await r.json(); return d.data.file_path;
-    };
+	    function formatCheckInDate(d) {
+	      const dt = d instanceof Date ? d : new Date();
+	      const pad = (n) => String(n).padStart(2, "0");
+	      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+	    }
 
-    const addVisitor = async (s) => {
-      const r = await fetch("/visitor/entry", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({name:s.visitor_name, mobile_number:s.visitor_mobile, visitor_image:s.file_path, coming_from:s.coming_from})
-      });
-      const d = await r.json(); return d.data.visitor_id;
-    };
+	    const COMPANY_ID = 8196;
+	    const COMPANY_NAME = "cyberone";
 
-    const addVisitorLog = async (s) => {
-      const r = await fetch("/visitor/log", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({
-          visitor_id: s.visitor_id, 
-          mobile_number: s.visitor_mobile,
-          name: s.visitor_name,
-          visitor_purpose_category_id: s.purpose === "Delivery" ? 2 : 1, 
-          visitor_coming_from: s.coming_from, 
-          visitor_image: s.file_path,
-          member_details: s.member_details
-        })
-      });
-      const d = await r.json(); return d.data.visitor_log_id;
-    };
+	    const uploadImage = async (file) => {
+	      const fd = new FormData();
+	      fd.append("company_id", String(COMPANY_ID));
+	      fd.append("file", file);
+	      const r = await fetch(resolveVisitorUrl("/visitor/uploadFile"), { method: "POST", headers: { ...authHeaders() }, body: fd });
+	      const d = await r.json(); return d.data.file_path;
+	    };
 
-    const sendFCM = async (s) => {
-      const r = await fetch("/visitor/sendFcmNotification", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({name:s.visitor_name, visitor_id:s.visitor_id, visitor_log_id:s.visitor_log_id, member_id: s.member_details[0].member_ids})
-      });
-      return await r.json();
-    };
+	    const addVisitor = async (s) => {
+	      const r = await fetch(resolveVisitorUrl("/visitor/entry"), {
+	        method:"POST", headers:{"Content-Type":"application/json", ...authHeaders()},
+	        body: JSON.stringify({name:s.visitor_name, mobile_number:s.visitor_mobile, visitor_image:s.file_path, coming_from:s.coming_from})
+	      });
+	      const d = await r.json(); return d.data.visitor_id;
+	    };
+
+	    const addVisitorLog = async (s) => {
+	      const checkIn = formatCheckInDate(new Date());
+	      const purposeCategoryId = s.purpose === "Delivery" ? 2 : 1;
+
+	      const r = await fetch(resolveVisitorUrl("/visitor/log"), {
+	        method:"POST",
+	        headers:{"Content-Type":"application/json", ...authHeaders()},
+	        body: JSON.stringify({
+	          visitor_id: s.visitor_id,
+	          visitor_count: 1,
+	          visitor_check_in: checkIn,
+	          is_always_allowed: 0,
+	          company_id: COMPANY_ID,
+	          company_name: COMPANY_NAME,
+	          mobile_number: s.visitor_mobile,
+	          name: s.visitor_name,
+	          visitor_purpose_category_id: purposeCategoryId,
+	          visitor_coming_from: s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest"),
+	          member_details: s.member_details
+	        })
+	      });
+
+	      const d = await r.json();
+	      const visitor_log_id = d?.data?.visitor_log_id ?? d?.visitor_log_id ?? d?.data?.id ?? null;
+	      if (!visitor_log_id) throw new Error("Visitor log failed: visitor_log_id missing in response.");
+
+	      const in_time =
+	        d?.data?.in_time ??
+	        d?.data?.visitor_check_in ??
+	        d?.in_time ??
+	        checkIn;
+	      const user_id =
+	        d?.data?.user_id ??
+	        d?.user_id ??
+	        s.member_details?.[0]?.member_ids ??
+	        null;
+
+	      return { visitor_log_id, in_time, user_id, purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId };
+	    };
+
+	    const sendFCM = async (s) => {
+	      const memberMobile = s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "";
+	      const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
+	      const inTime = s.visitor_check_in || formatCheckInDate(new Date());
+	      const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
+	      const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
+
+	      const r = await fetch(resolveVisitorUrl("/visitor/sendFcmNotification"), {
+	        method:"POST", headers:{"Content-Type":"application/json", ...authHeaders()},
+	        body: JSON.stringify({
+	          name: s.visitor_name,
+	          mobile: s.visitor_mobile,
+	          purpose: "1",
+	          in_time: inTime,
+	          user_id: userId,
+	          member_id: memberId,
+	          visitor_count: 1,
+	          company_id: COMPANY_ID,
+	          member_mobile_number: memberMobile,
+	          visitor_id: s.visitor_id,
+	          visitor_log_id: s.visitor_log_id,
+	          purpose_category: String(purposeCategory),
+	          self_check_in: "0"
+	        })
+	      });
+	      return await r.json();
+	    };
 
     let playbackContext = null;
     let nextPlaybackTime = 0;
@@ -492,7 +916,7 @@
       const r = await fetch("/tools");
       const d = await r.json(); window.REGISTERED_TOOLS = d.tools;
     }
-    window.onload = loadTools;
+    window.onload = () => { loadTools(); initAuthUi(); };
   </script>
 </body>
 </html>
