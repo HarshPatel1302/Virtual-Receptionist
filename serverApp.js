@@ -244,24 +244,61 @@ function createVoiceWss(options = {}) {
   const port = Number(process.env.WS_PORT) || 3001;
   const wss = new WebSocket.Server({ 
     port,
-    host: '0.0.0.0' // Explicitly listen on all IPv4 interfaces
+    host: '0.0.0.0'
   });
 
   const sessionStore = options.sessionStore;
 
+  // --- CONNECT TO PYTHON DIARIZATION FILTER ---
+  let filterWs = null;
+  function connectToFilter() {
+    filterWs = new WebSocket("ws://localhost:5001");
+    filterWs.on("open", () => console.log("Connected to Python Audio Filter"));
+    filterWs.on("error", (err) => console.warn("Filter connection failed (is diarization_filter.py running?):", err.message));
+    filterWs.on("close", () => {
+        console.log("Filter disconnected, retrying in 5s...");
+        setTimeout(connectToFilter, 5000);
+    });
+  }
+  connectToFilter();
+
   wss.on("connection", (ws) => {
-    // Default session if no sessionId is provided
-    let session = {};
     let currentSessionId = "default-voice";
+    
+    // Handle message from the Python Filter back to THIS specific browser connection
+    const filterMessageHandler = (filterMsg) => {
+      try {
+        const filterData = JSON.parse(filterMsg);
+        if (filterData.type === "filtered_audio" && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            type: "filtered_audio",
+            audio: filterData.audio,
+            is_primary: true
+          }));
+        }
+      } catch (e) {
+        console.error("Error parsing filter message:", e);
+      }
+    };
+
+    if (filterWs) {
+      filterWs.on("message", filterMessageHandler);
+    }
 
     ws.on("message", async (data) => {
       const message = JSON.parse(data);
 
       if (message.sessionId && sessionStore) {
         currentSessionId = message.sessionId;
-        session = sessionStore.get(currentSessionId);
-      } else if (!sessionStore) {
-        // Fallback to local session if no store
+      }
+
+      // --- HANDLE AUDIO RELAY TO FILTER ---
+      if (message.type === "audio" && filterWs?.readyState === WebSocket.OPEN) {
+        filterWs.send(JSON.stringify({
+          type: "audio",
+          audio: message.audio,
+          sessionId: currentSessionId
+        }));
       }
 
       // Handle tool_call from frontend
@@ -313,6 +350,9 @@ function createVoiceWss(options = {}) {
 
     ws.on("close", () => {
       console.log("Voice session ended");
+      if (filterWs) {
+        filterWs.removeListener("message", filterMessageHandler);
+      }
     });
   });
 

@@ -286,6 +286,25 @@ class VoiceClient {
       this.appWs.onmessage = (event) => {
         const message = JSON.parse(event.data);
 
+        if (message.type === "filtered_audio") {
+          // STEP 2: Forward CLEANED audio to Gemini
+          if (this.geminiWs?.readyState === WebSocket.OPEN) {
+            // Only send if not currently interrupted
+            if (!this.hasInterrupted || this.isBotSpeaking === false) {
+              this.geminiWs.send(
+                JSON.stringify({
+                  realtimeInput: {
+                    audio: {
+                      mimeType: "audio/pcm;rate=16000",
+                      data: message.audio,
+                    },
+                  },
+                })
+              );
+            }
+          }
+        }
+
         if (message.type === "tool_result") {
           if (message?.result?.message) {
             this.onTranscript(message.result.message, "assistant");
@@ -354,19 +373,14 @@ class VoiceClient {
           this.onVolume(event.data.volume);
         }
 
-        if (event.data.type === "audio" && this.geminiWs?.readyState === WebSocket.OPEN) {
-          // Only send if not interrupted
-          if (!this.hasInterrupted || this.isBotSpeaking === false) {
-             this.geminiWs.send(
-              JSON.stringify({
-                realtimeInput: {
-                  audio: {
-                    mimeType: "audio/pcm;rate=16000",
-                    data: this.arrayBufferToBase64(event.data.buffer.buffer),
-                  },
-                },
-              })
-            );
+        if (event.data.type === "audio") {
+          // STEP 1: Send raw audio to OUR app server first (for the Python Filter)
+          if (this.appWs?.readyState === WebSocket.OPEN) {
+            this.appWs.send(JSON.stringify({
+              type: "audio",
+              audio: this.arrayBufferToBase64(event.data.buffer.buffer),
+              sessionId: this.sessionId
+            }));
           }
         }
       };
