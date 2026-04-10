@@ -4,7 +4,9 @@ class AudioProcessor extends AudioWorkletProcessor {
     this.bufferSize = 4096;
     this.buffer = new Float32Array(this.bufferSize);
     this.bufferIndex = 0;
-    this.silenceThreshold = 0.005; // Adjust this to sensitivity needs
+    this.noiseFloor = 0.005; // Initial estimate
+    this.alpha = 0.01; // Smoothing factor for noise floor tracking
+    this.sensitivityScale = 1.5; // Trigger at 1.5x noise floor
   }
 
   process(inputs) {
@@ -13,26 +15,28 @@ class AudioProcessor extends AudioWorkletProcessor {
 
     const samples = input[0];
     
-    // Check if there is any significant sound in this chunk
-    let hasSound = false;
+    // Calculate current RMS for this chunk
     let sumSquares = 0;
     for (let i = 0; i < samples.length; i++) {
-      const val = samples[i];
-      if (Math.abs(val) > this.silenceThreshold) {
-        hasSound = true;
-      }
-      sumSquares += val * val;
+      sumSquares += samples[i] * samples[i];
+    }
+    const rms = Math.sqrt(sumSquares / samples.length);
+
+    // Adaptively update noise floor if the sound is "steady" (likely background)
+    if (rms < this.noiseFloor * 2) {
+      this.noiseFloor = (this.alpha * rms) + (1 - this.alpha) * this.noiseFloor;
     }
 
-    // Calculate root mean square for volume feedback
-    const rms = Math.sqrt(sumSquares / samples.length);
-    this.port.postMessage({ type: "volume", volume: rms });
+    // Dynamic threshold based on current noise environment
+    const dynamicThreshold = Math.max(0.005, this.noiseFloor * this.sensitivityScale);
+    let hasSound = rms > dynamicThreshold;
+
+    this.port.postMessage({ type: "volume", volume: rms, threshold: dynamicThreshold });
 
     for (let i = 0; i < samples.length; i++) {
       this.buffer[this.bufferIndex++] = samples[i];
 
       if (this.bufferIndex >= this.bufferSize) {
-        // Only process and send if we heard something in this window
         if (hasSound) {
           const int16Buffer = new Int16Array(this.bufferSize);
           for (let j = 0; j < this.bufferSize; j++) {

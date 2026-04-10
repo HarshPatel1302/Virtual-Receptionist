@@ -335,6 +335,7 @@
 
       <section id="dashboard-screen" class="screen">
         <div id="action-layer" class="action-container pulse">
+          <canvas id="audio-visualizer" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;"></canvas>
           <button id="main-btn" onclick="toggleAction()">Chat</button>
           <div id="status" class="status-text">TAP TO START</div>
         </div>
@@ -644,16 +645,18 @@
             clearPlayback();
           },
           (vol) => {
-            // Aura animation: scale the button based on volume
-            const scale = 1 + (vol * 5); // Amplify for effect
-            const brightness = 100 + (vol * 1000);
+            // Aura animation: draw on the canvas
+            drawVisualizer(vol);
+            
+            // Still keep the button scaling for extra feedback
+            const scale = 1 + (vol * 4);
             mainBtn.style.transform = `scale(${scale})`;
-            mainBtn.style.boxShadow = `0 0 ${20 + vol * 500}px rgba(37, 99, 235, 0.6)`;
           }
         );
         await voiceClient.start();
-        sounds.listening();
         isActive = true;
+        initVisualizer(); // Start the drawing loop
+        sounds.listening();
         mainBtn.textContent = "Stop";
         mainBtn.classList.add("stop");
         actionLayer.classList.add("active");
@@ -742,6 +745,62 @@
       }
 
       setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
+    }
+
+    let visualizerCtx = null;
+    let visualizerCanvas = null;
+    let currentVolume = 0;
+    let lastVolume = 0;
+
+    function initVisualizer() {
+      visualizerCanvas = document.getElementById("audio-visualizer");
+      if (!visualizerCanvas) return;
+      visualizerCtx = visualizerCanvas.getContext("2d");
+      
+      // Handle resize
+      const resize = () => {
+        visualizerCanvas.width = visualizerCanvas.parentElement.clientWidth;
+        visualizerCanvas.height = visualizerCanvas.parentElement.clientHeight;
+      };
+      window.addEventListener('resize', resize);
+      resize();
+      
+      requestAnimationFrame(renderLoop);
+    }
+
+    function drawVisualizer(vol) {
+      currentVolume = vol;
+    }
+
+    function renderLoop() {
+      if (!isActive) return;
+      
+      const ctx = visualizerCtx;
+      const canvas = visualizerCanvas;
+      if (!ctx || !canvas) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Smoothing
+      lastVolume = lastVolume * 0.8 + currentVolume * 0.2;
+      
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const baseRadius = 140; // Size of the main button
+      
+      // Draw multiple pulsating rings
+      for (let i = 0; i < 3; i++) {
+        const pulseFactor = lastVolume * (200 + i * 100);
+        const radius = baseRadius + pulseFactor;
+        const opacity = Math.max(0, 0.4 - (i * 0.1) - (lastVolume * 0.5));
+        
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(37, 99, 235, ${opacity})`;
+        ctx.fill();
+      }
+
+      requestAnimationFrame(renderLoop);
     }
 
 	    async function handleVisitorRegistration(toolResult) {
