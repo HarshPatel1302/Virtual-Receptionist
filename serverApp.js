@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const WebSocket = require("ws");
 const multer = require("multer");
+const OpusScript = require("opusscript");
 
 const { expandMembers, buildIndex, findMember } = require("./memberIndex");
 const { buildResponse, handleNumberReply, getLLMResponse } = require("./responseBuilder");
@@ -265,6 +266,14 @@ function createVoiceWss(options = {}) {
   wss.on("connection", (ws) => {
     let currentSessionId = "default-voice";
     
+    // Initialize Opus Decoder for this connection
+    let decoder = null;
+    try {
+      decoder = new OpusScript(16000, 1, OpusScript.Application.VOIP);
+    } catch (err) {
+      console.warn("Could not init OpusScript on server:", err.message);
+    }
+
     // Handle message from the Python Filter back to THIS specific browser connection
     const filterMessageHandler = (filterMsg) => {
       try {
@@ -287,18 +296,61 @@ function createVoiceWss(options = {}) {
 
     ws.on("message", async (data) => {
       const message = JSON.parse(data);
+      let session = {};
 
       if (message.sessionId && sessionStore) {
         currentSessionId = message.sessionId;
+        session = sessionStore.get(currentSessionId);
+      }
+
+      // Re-attach filter listener to ensure we use the current connection
+      if (filterWs) {
+        filterWs.removeListener("message", filterMessageHandler);
+        filterWs.on("message", filterMessageHandler);
       }
 
       // --- HANDLE AUDIO RELAY TO FILTER ---
-      if (message.type === "audio" && filterWs?.readyState === WebSocket.OPEN) {
-        filterWs.send(JSON.stringify({
-          type: "audio",
-          audio: message.audio,
-          sessionId: currentSessionId
-        }));
+      if (message.type === "audio") {
+        let audioToForward = message.audio;
+        
+        // If audio is compressed as Opus, decode it back to PCM for the filter/Gemini
+        if (message.mimeType === "audio/opus" && decoder) {
+            try {
+                const opusBuffer = Buffer.from(message.audio, "base64");
+                const pcmBuffer = decoder.decode(opusBuffer);
+                audioToForward = pcmBuffer.toString("base64");
+            } catch (err) {
+                console.error("Opus Server Decoding Error:", err);
+            }
+        }
+
+        if (filterWs?.readyState === WebSocket.OPEN) {
+            filterWs.send(JSON.stringify({
+                type: "audio",
+                audio: audioToForward,
+                sessionId: currentSessionId
+            }));
+        } else {
+            // FALLBACK: If filter is down, send directly back to browser as "filtered_audio"
+            // This ensures Gemini still works even if the Python script is not running.
+            ws.send(JSON.stringify({
+                type: "filtered_audio",
+                audio: audioToForward,
+                is_primary: true,
+                speaker: "FALLBACK_PCM"
+            }));
+        }
+      }
+
+      // Handle filter reset command
+      if (message.type === "reset_filter" && filterWs?.readyState === WebSocket.OPEN) {
+        filterWs.send(JSON.stringify({ type: "reset_filter" }));
+      }
+
+      // Log transcripts from Gemini for visibility
+      if (message.type === "transcript") {
+        const icon = message.role === "user" ? "🗣️" : "🤖";
+        console.log(`${icon} [${message.role.toUpperCase()}]: ${message.text}`);
       }
 
       // Handle tool_call from frontend
@@ -352,6 +404,10 @@ function createVoiceWss(options = {}) {
       console.log("Voice session ended");
       if (filterWs) {
         filterWs.removeListener("message", filterMessageHandler);
+      }
+      if (decoder) {
+        try { decoder.delete(); } catch(e){}
+        decoder = null;
       }
     });
   });

@@ -30,7 +30,7 @@ class VoiceClient {
     
     this.setupConfig = null;
     this.turnCount = 0;
-    this.MAX_TURNS = 12;
+    this.MAX_TURNS = 8; // Reduced from 12 to prevent slowdown over time
 
     // Track state to persist across Gemini refreshes
     this.sessionData = {
@@ -38,6 +38,15 @@ class VoiceClient {
       visitor_mobile: null,
       member_name: null
     };
+
+    // Initialize Opus Encoder (16kHz, 1 channel, VOIP application)
+    try {
+      this.encoder = new OpusScript(16000, 1, OpusScript.Application.VOIP);
+      console.log("Opus Encoder initialized");
+    } catch (e) {
+      console.warn("OpusScript not found or failed to init. Falling back to PCM.", e);
+      this.encoder = null;
+    }
   }
 
   async refreshSession() {
@@ -45,6 +54,13 @@ class VoiceClient {
     console.log("Refreshing Gemini session to clear context...");
     this.geminiWs.close();
     await this.connectToGemini();
+  }
+
+  resetFilter() {
+    if (this.appWs?.readyState === WebSocket.OPEN) {
+      console.log("Sending filter reset command...");
+      this.appWs.send(JSON.stringify({ type: "reset_filter" }));
+    }
   }
 
   sendText(text) {
@@ -246,6 +262,11 @@ class VoiceClient {
       const text = data.serverContent.inputTranscription.text;
       this.onTranscript(text, "user");
       
+      // Relay transcript to App Server for terminal logging
+      if (this.appWs?.readyState === WebSocket.OPEN) {
+        this.appWs.send(JSON.stringify({ type: "transcript", role: "user", text }));
+      }
+      
       // If user starts speaking while bot is active, trigger interruption
       if (this.isBotSpeaking && !this.hasInterrupted) {
         this.hasInterrupted = true;
@@ -256,7 +277,11 @@ class VoiceClient {
 
     // Handle assistant transcript for audio responses
     if (data.serverContent?.outputTranscription?.text?.trim()) {
-      this.onTranscript(data.serverContent.outputTranscription.text, "assistant");
+      const text = data.serverContent.outputTranscription.text;
+      this.onTranscript(text, "assistant");
+      if (this.appWs?.readyState === WebSocket.OPEN) {
+        this.appWs.send(JSON.stringify({ type: "transcript", role: "bot", text }));
+      }
     }
   }
 
@@ -287,10 +312,12 @@ class VoiceClient {
         const message = JSON.parse(event.data);
 
         if (message.type === "filtered_audio") {
+          console.log("Audio Filter: Received clean audio from speaker:", message.speaker);
           // STEP 2: Forward CLEANED audio to Gemini
           if (this.geminiWs?.readyState === WebSocket.OPEN) {
             // Only send if not currently interrupted
             if (!this.hasInterrupted || this.isBotSpeaking === false) {
+              console.log("Audio Filter: Forwarding to Gemini...");
               this.geminiWs.send(
                 JSON.stringify({
                   realtimeInput: {
@@ -374,11 +401,29 @@ class VoiceClient {
         }
 
         if (event.data.type === "audio") {
-          // STEP 1: Send raw audio to OUR app server first (for the Python Filter)
+          let audioPayload = null;
+          let mimeType = "audio/pcm;rate=16000";
+
+          if (this.encoder) {
+            try {
+              // Encode Int16Array to Opus (Uint8Array)
+              const opusPacket = this.encoder.encode(event.data.buffer, event.data.buffer.length);
+              audioPayload = this.arrayBufferToBase64(opusPacket.buffer);
+              mimeType = "audio/opus";
+            } catch (err) {
+              console.error("Opus Encoding Error:", err);
+              // Fallback to PCM
+              audioPayload = this.arrayBufferToBase64(event.data.buffer.buffer);
+            }
+          } else {
+            audioPayload = this.arrayBufferToBase64(event.data.buffer.buffer);
+          }
+
           if (this.appWs?.readyState === WebSocket.OPEN) {
             this.appWs.send(JSON.stringify({
               type: "audio",
-              audio: this.arrayBufferToBase64(event.data.buffer.buffer),
+              audio: audioPayload,
+              mimeType: mimeType,
               sessionId: this.sessionId
             }));
           }
@@ -424,6 +469,11 @@ class VoiceClient {
     if (this.audioContext) {
       this.audioContext.close();
       this.audioContext = null;
+    }
+    
+    if (this.encoder) {
+      this.encoder.delete();
+      this.encoder = null;
     }
     
     this.workletNode = null;

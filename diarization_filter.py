@@ -1,3 +1,4 @@
+import time
 import asyncio
 import json
 import numpy as np
@@ -6,6 +7,7 @@ import websockets
 from pyannote.audio import Pipeline
 import os
 import io
+import base64
 from scipy.io import wavfile
 from dotenv import load_dotenv
 
@@ -38,71 +40,129 @@ class SmartAudioFilter:
         self.primary_speaker_label = None
         self.audio_buffer = np.array([], dtype=np.int16)
         self.sample_rate = 16000
-        self.window_size = 2.0 # 2 seconds window for diarization
+        self.window_size = 1.5 # Reduced from 2.0 for faster response
+        self.should_mute = False 
 
     def diarize_chunk(self, audio_data):
+        if audio_data is None or len(audio_data) == 0:
+            return None
+            
+        # Quick energy check to skip silence and avoid internal pyannote warnings
+        # Using a small epsilon to avoid division by zero or empty slice issues
+        try:
+            energy = np.sqrt(np.mean(audio_data.astype(np.float32)**2))
+            if energy < 5.0:  # Threshold for "absolute" silence in 16-bit PCM
+                return None
+        except Exception:
+            return None
+
         # Convert to torch tensor and normalize to [-1, 1]
         waveform = torch.from_numpy(audio_data).float().unsqueeze(0) / 32768.0
         
-        # Run diarization
-        diarization = self.pipeline({"waveform": waveform, "sample_rate": self.sample_rate})
-        return diarization
+        try:
+            # Run diarization
+            diarization = self.pipeline({"waveform": waveform, "sample_rate": self.sample_rate})
+            return diarization
+        except Exception as e:
+            print(f"Diarization internal error: {e}")
+            return None
 
     async def process_audio(self, websocket):
         print("Filter connected and listening...")
         async for message in websocket:
             try:
                 data = json.loads(message)
-                if data["type"] == "audio":
-                    # Convert base64 PCM back to numpy array
-                    audio_bytes = bytes(data["audio"], "utf-8")
-                    new_chunk = np.frombuffer(audio_bytes, dtype=np.int16)
-                    self.audio_buffer = np.concatenate([self.audio_buffer, new_chunk])
+                
+                # Handle filter reset command
+                if data.get("type") == "reset_filter":
+                    print(f"--- RESETTING PRIMARY SPEAKER (Was: {self.primary_speaker_label}) ---")
+                    self.primary_speaker_label = None
+                    self.audio_buffer = np.array([], dtype=np.int16)
+                    self.should_mute = False
+                    continue
+
+                if data.get("type") == "audio":
+                    # DECODE BASE64 FIRST (Critical Fix)
+                    try:
+                        audio_base64 = data["audio"]
+                        audio_binary = base64.b64decode(audio_base64)
+                        new_chunk = np.frombuffer(audio_binary, dtype=np.int16)
+                        self.audio_buffer = np.concatenate([self.audio_buffer, new_chunk])
+                    except Exception as e:
+                        print(f"Decoding Error: {e}")
+                        continue
+
+                    # --- IMMEDIATE PASS-THROUGH LOGIC ---
+                    # Only send if not explicitly muted by the last diarization check
+                    if not self.should_mute:
+                        await websocket.send(json.dumps({
+                            "type": "filtered_audio",
+                            "audio": audio_base64,
+                            "speaker": self.primary_speaker_label or "INITIAL_WAVE"
+                        }))
+                    elif self.primary_speaker_label is None:
+                        # Warmup always sends
+                        await websocket.send(json.dumps({
+                            "type": "filtered_audio",
+                            "audio": audio_base64,
+                            "speaker": "WARMUP"
+                        }))
+
+                    # Prevent buffer from growing infinitely if diarization is slow
+                    MAX_BUFFER = self.sample_rate * 10 # 10 seconds max
+                    if len(self.audio_buffer) > MAX_BUFFER:
+                        print(f"[WARN] Buffer overflow ({len(self.audio_buffer)} samples), clearing...")
+                        self.audio_buffer = self.audio_buffer[-int(self.sample_rate * self.window_size):]
 
                     # Only run diarization when we have enough audio for the window
                     if len(self.audio_buffer) >= self.sample_rate * self.window_size:
-                        diarization = self.diarize_chunk(self.audio_buffer)
+                        start_time = time.perf_counter()
+                        diarization = await asyncio.to_thread(self.diarize_chunk, self.audio_buffer)
+                        duration = time.perf_counter() - start_time
+                        
+                        if duration > 0.05: # Log every diarization call that happens
+                             print(f"[PERF] Diarization took {duration:.3f}s")
                         
                         annotation = None
-                        if hasattr(diarization, 'speaker_diarization'):
+                        if diarization and hasattr(diarization, 'speaker_diarization'):
                             annotation = diarization.speaker_diarization
-                        elif hasattr(diarization, 'itertracks'):
+                        elif diarization and hasattr(diarization, 'itertracks'):
                             annotation = diarization
                         
-                        if annotation is None:
-                            # Clear buffer to avoid getting stuck
-                            self.audio_buffer = self.audio_buffer[int(self.sample_rate * 0.5):]
-                            continue
-
-                        is_primary = False
-                        found_speakers = []
-                        
                         # Find the labels
-                        for turn, _, speaker in annotation.itertracks(yield_label=True):
-                            if speaker not in found_speakers:
-                                found_speakers.append(speaker)
+                        if annotation:
+                            found_speakers = []
+                            is_primary_still_here = False
+                            for turn, _, speaker in annotation.itertracks(yield_label=True):
+                                if speaker not in found_speakers:
+                                    found_speakers.append(speaker)
+                                    
+                                if self.primary_speaker_label is None:
+                                    self.primary_speaker_label = speaker
+                                    print(f"\n--- [NEW SESSION] LOCKING ON PRIMARY SPEAKER: {speaker} ---")
                                 
-                            if self.primary_speaker_label is None:
-                                self.primary_speaker_label = speaker
-                                print(f"--- LOCKING ON PRIMARY SPEAKER: {speaker} ---")
+                                if speaker == self.primary_speaker_label:
+                                    is_primary_still_here = True
                             
-                            if speaker == self.primary_speaker_label:
-                                is_primary = True
-                        
-                        if is_primary:
-                            # If primary is talking, send the audio through
-                            await websocket.send(json.dumps({
-                                "type": "filtered_audio",
-                                "audio": data["audio"],
-                                "speaker": self.primary_speaker_label
-                            }))
-                        else:
+                            # Update mute status: if we only found speakers who are NOT primary, mute.
+                            # If no speakers found (silence), don't mute (let noise floor handle it)
                             if len(found_speakers) > 0:
-                                print(f"Filtering out background noise (Speakers found: {found_speakers}, Primary is: {self.primary_speaker_label})")
-                            # If silence (no speakers found), we don't send audio to Gemini to save bandwidth/noise
+                                self.should_mute = not is_primary_still_here
+                                if self.should_mute:
+                                    print(f"[MUTE] Background speaker detected: {found_speakers}. Muting until primary returns.")
+                                else:
+                                    # print(f"[LIVE] Primary speaker {self.primary_speaker_label} active.")
+                                    pass
+                            else:
+                                self.should_mute = False # Default to open on silence
                         
-                        # Keep a small overlap for the next window
-                        self.audio_buffer = self.audio_buffer[int(self.sample_rate * 0.5):]
+                        # Keep 1.0s overlap for the next window to perform 'sliding window' diarization
+                        # This means we re-run the check every 0.5s (1.5s window - 1.0s overlap)
+                        overlap_samples = int(self.sample_rate * 1.0)
+                        if len(self.audio_buffer) > overlap_samples:
+                            self.audio_buffer = self.audio_buffer[len(self.audio_buffer) - overlap_samples:]
+                        else:
+                            self.audio_buffer = np.array([], dtype=np.int16)
 
             except Exception as e:
                 if "ConnectionClosed" not in str(type(e)):
