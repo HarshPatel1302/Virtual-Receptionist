@@ -290,13 +290,12 @@
             <div class="auth-row">
               <div class="auth-field">
                 <label for="auth-base-url">Auth Base URL</label>
-                <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api" autocomplete="url" />
-              </div>
-              <div class="auth-field">
+                <input id="auth-base-url" type="text" placeholder="http://localhost:3000/api" autocomplete="url" />
+                </div>
+                <div class="auth-field">
                 <label for="visitor-base-url">Visitor API Base URL</label>
-                <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api" autocomplete="url" />
-              </div>
-              <div class="auth-field">
+                <input id="visitor-base-url" type="text" placeholder="http://localhost:3000/api" autocomplete="url" />
+                </div>              <div class="auth-field">
                 <label for="auth-username">Username</label>
                 <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
               </div>
@@ -459,9 +458,8 @@
       const geminiClearBtn = document.getElementById("gemini-key-clear");
 
 	      const cfg = getAuthConfig();
-	      if (baseUrlInput) baseUrlInput.value = cfg.baseUrl || "https://societybackend.cubeone.in/api";
-	      if (visitorBaseUrlInput) visitorBaseUrlInput.value = cfg.visitorBaseUrl || "https://stggateapi.cubeone.in/api";
-
+	      if (baseUrlInput) baseUrlInput.value = cfg.baseUrl || "http://localhost:3000/api";
+	      if (visitorBaseUrlInput) visitorBaseUrlInput.value = cfg.visitorBaseUrl || "http://localhost:3000/api";
 	      if (loginBtn) loginBtn.addEventListener("click", handleLoginClick);
 	      if (logoutBtn) logoutBtn.addEventListener("click", handleLogoutClick);
 

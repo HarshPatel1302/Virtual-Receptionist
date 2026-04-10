@@ -71,7 +71,64 @@ async function createApp(options = {}) {
   });
   const upload = multer({ storage });
 
-  // --- Visitor Management Endpoints ---
+  // --- Mock Auth & API Prefix for Local Testing ---
+  const apiRouter = express.Router();
+  
+  apiRouter.post("/login", (req, res) => {
+    console.log("Mock login for user:", req.body.username);
+    res.json({
+      success: true,
+      token: "mock-token-123456789",
+      message: "Logged in successfully to local mock backend"
+    });
+  });
+
+  // Re-use existing handlers for /api prefix
+  const handleEntry = (req, res) => {
+    const { mobile_number, name } = req.body;
+    const numStr = String(mobile_number);
+    const isValidMobile = /^[6-9]\d{9}$/.test(numStr);
+    const isDummy = /^(.)\1{9}$/.test(numStr) || numStr === "1234567890";
+    if (!isValidMobile || isDummy) return res.status(400).json({ success: false, message: "Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9." });
+    const existing = visitorLogStore.findToday(numStr);
+    if (existing) return res.json({ status_code: 200, data: { visitor_id: existing.visitor_id, already_registered: true, file_path: existing.file_path } });
+    if (pendingRegistrations.has(numStr)) return res.json({ status_code: 200, data: { visitor_id: pendingRegistrations.get(numStr) } });
+    const newVisitorId = Math.floor(Math.random() * 9000) + 1000;
+    pendingRegistrations.set(numStr, newVisitorId);
+    setTimeout(() => pendingRegistrations.delete(numStr), process.env.NODE_ENV === "test" ? 10 : 30000);
+    res.json({ status_code: 200, data: { visitor_id: newVisitorId } });
+  };
+
+  const handleLog = async (req, res) => {
+    const { visitor_id, mobile_number, name, visitor_image, member_details } = req.body;
+    const numStr = String(mobile_number);
+    const existing = visitorLogStore.findToday(numStr);
+    if (existing) return res.json({ success: true, data: { visitor_log_id: existing.visitor_log_id, already_logged: true } });
+    const visitor_log_id = Math.floor(Math.random() * 90000) + 10000;
+    await visitorLogStore.addEntry({ visitor_id, visitor_log_id, mobile: numStr, name, file_path: visitor_image, member_id: member_details?.[0]?.member_ids });
+    pendingRegistrations.delete(numStr);
+    res.json({ success: true, data: { visitor_log_id } });
+  };
+
+  const handleFcm = (req, res) => {
+    const { name } = req.body;
+    let message = "Member has been notified. Please wait for approval.";
+    if (name.toLowerCase().includes("vip")) message = "Visitor is always_allowed";
+    if (name.toLowerCase().includes("auto")) message = "Member has set auto approval";
+    res.json({ success: true, message });
+  };
+
+  apiRouter.post("/visitor/uploadFile", upload.single("file"), (req, res) => {
+    if (!req.file) return res.status(400).json({ success: false, message: "No file" });
+    res.json({ success: true, data: { file_path: `/uploads/${req.file.filename}` } });
+  });
+  apiRouter.post("/visitor/entry", handleEntry);
+  apiRouter.post("/visitor/log", handleLog);
+  apiRouter.post("/visitor/sendFcmNotification", handleFcm);
+
+  app.use("/api", apiRouter);
+
+  // --- Visitor Management Endpoints (Original) ---
 
   // Step 1: Upload photo
   app.post("/visitor/uploadFile", upload.single("file"), (req, res) => {
@@ -80,89 +137,14 @@ async function createApp(options = {}) {
   });
 
   // Step 2: Add Visitor entry
-  app.post("/visitor/entry", (req, res) => {
-    const { mobile_number, name } = req.body;
-    const numStr = String(mobile_number);
-    
-    // Stricter Regex: Starts with 6-9, exactly 10 digits
-    const isValidMobile = /^[6-9]\d{9}$/.test(numStr);
-    
-    // Check for obvious dummy sequences
-    const isDummy = /^(.)\1{9}$/.test(numStr) || numStr === "1234567890";
-
-    if (!isValidMobile || isDummy) {
-      return res.status(400).json({ 
-        success: false, 
-        message: "Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9." 
-      });
-    }
-
-    // --- CHECK FOR SAME-DAY PREVIOUS REGISTRATION ---
-    const existing = visitorLogStore.findToday(numStr);
-    if (existing) {
-        console.log(`Returning visitor recognized: ${numStr}`);
-        return res.json({ 
-            status_code: 200, 
-            data: { 
-                visitor_id: existing.visitor_id,
-                already_registered: true,
-                file_path: existing.file_path
-            } 
-        });
-    }
-
-    // --- CHECK PENDING (ACTIVE FLOWS) ---
-    if (pendingRegistrations.has(numStr)) {
-        console.log(`Using pending registration for ${numStr}`);
-        return res.json({ status_code: 200, data: { visitor_id: pendingRegistrations.get(numStr) } });
-    }
-
-    const newVisitorId = Math.floor(Math.random() * 9000) + 1000;
-    pendingRegistrations.set(numStr, newVisitorId);
-    // Remove from pending after 30 seconds (safety cleanup)
-    const cleanupMs = process.env.NODE_ENV === "test" ? 10 : 30000;
-    setTimeout(() => pendingRegistrations.delete(numStr), cleanupMs);
-
-    res.json({ status_code: 200, data: { visitor_id: newVisitorId } });
-  });
+  app.post("/visitor/entry", handleEntry);
 
   // Step 3: Create Visitor Log
-  app.post("/visitor/log", async (req, res) => {
-    const { visitor_id, mobile_number, name, visitor_image, member_details } = req.body;
-    const numStr = String(mobile_number);
-
-    // --- SAFETY GUARD: Don't create duplicate logs if already registered today ---
-    const existing = visitorLogStore.findToday(numStr);
-    if (existing) {
-        console.log(`Duplicate log prevented for ${numStr}`);
-        return res.json({ success: true, data: { visitor_log_id: existing.visitor_log_id, already_logged: true } });
-    }
-
-    const visitor_log_id = Math.floor(Math.random() * 90000) + 10000;
-
-    // Save to the persistent daily log
-    await visitorLogStore.addEntry({
-        visitor_id,
-        visitor_log_id,
-        mobile: numStr,
-        name,
-        file_path: visitor_image,
-        member_id: member_details?.[0]?.member_ids
-    });
-
-    pendingRegistrations.delete(numStr); // Cleanup pending
-
-    res.json({ success: true, data: { visitor_log_id } });
-  });
+  app.post("/visitor/log", handleLog);
 
   // Step 4: Send FCM Notification
-  app.post("/visitor/sendFcmNotification", (req, res) => {
-    const { name } = req.body;
-    let message = "Member has been notified. Please wait for approval.";
-    if (name.toLowerCase().includes("vip")) message = "Visitor is always_allowed";
-    if (name.toLowerCase().includes("auto")) message = "Member has set auto approval";
-    res.json({ success: true, message });
-  });
+  app.post("/visitor/sendFcmNotification", handleFcm);
+
 
   app.post("/chat", async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message : "";
