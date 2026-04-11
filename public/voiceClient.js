@@ -52,6 +52,7 @@ class VoiceClient {
   async refreshSession() {
     if (!this.geminiWs) return;
     console.log("Refreshing Gemini session to clear context...");
+    this.turnCount = 0; // Reset turn count on refresh
     this.geminiWs.close();
     await this.connectToGemini();
   }

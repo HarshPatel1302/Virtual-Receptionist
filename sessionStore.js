@@ -1,136 +1,101 @@
-const fs = require("fs");
-const path = require("path");
+const { createClient } = require("redis");
 
 class SessionStore {
   constructor(options = {}) {
-    this.filePath = options.filePath || path.join(__dirname, "sessions.json");
-    this.store = Object.create(null);
-    this.isLoaded = false;
-    this.saveTimeout = null;
-    this.saveDelay = options.saveDelay || 5000; // Default 5 seconds
-    this.isDirty = false;
-    this.ttl = options.ttl || 15 * 60 * 1000; // 15 minutes
+    this.redisUrl = options.redisUrl || process.env.REDIS_URL || "redis://localhost:6379";
+    this.client = null;
+    this.ttl = options.ttl || 15 * 60; // Default 15 minutes in seconds
+    this.isConnected = false;
     
-    // Periodically clean up expired sessions (not in test)
-    if (process.env.NODE_ENV !== "test") {
-      this.cleanupInterval = setInterval(() => this.cleanup(), 5 * 60 * 1000); // Every 5 mins
-    } else {
-      this.cleanupInterval = null;
-    }
+    // Fallback in-memory store if Redis is unavailable
+    this.localStore = Object.create(null);
   }
 
-  async load() {
+  async connect() {
     try {
-      if (fs.existsSync(this.filePath)) {
-        const content = await fs.promises.readFile(this.filePath, "utf8");
-        const loaded = JSON.parse(content);
-        // Add lastUsed timestamp if missing
-        const now = Date.now();
-        for (const id in loaded) {
-          loaded[id].lastUsed = loaded[id].lastUsed || now;
-        }
-        this.store = loaded;
-        console.log(`Loaded ${Object.keys(this.store).length} sessions from ${this.filePath}`);
-      }
+      this.client = createClient({ url: this.redisUrl });
+      this.client.on("error", (err) => console.error("Redis Client Error", err));
+      await this.client.connect();
+      this.isConnected = true;
+      console.log(`Connected to Redis at ${this.redisUrl}`);
     } catch (err) {
-      console.error("Failed to load sessions:", err);
-      this.store = Object.create(null);
+      console.warn("Failed to connect to Redis, falling back to in-memory session store.", err.message);
+      this.isConnected = false;
     }
-    this.isLoaded = true;
   }
 
-  // Internal throttled save
-  _scheduleSave() {
-    this.isDirty = true;
-    if (this.saveDelay === 0) {
-      this.save();
-      return;
-    }
-    if (this.saveTimeout) return;
-
-    this.saveTimeout = setTimeout(async () => {
-      await this.save();
-      this.saveTimeout = null;
-    }, this.saveDelay);
-  }
-
-  async save() {
-    if (!this.isDirty || !this.filePath) return;
-    try {
-      const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) {
-        await fs.promises.mkdir(dir, { recursive: true });
+  async get(sessionId) {
+    if (this.isConnected) {
+      const data = await this.client.get(`session:${sessionId}`);
+      if (data) {
+        await this.client.expire(`session:${sessionId}`, this.ttl);
+        return JSON.parse(data);
       }
-      await fs.promises.writeFile(this.filePath, JSON.stringify(this.store, null, 2), "utf8");
-      this.isDirty = false;
-      console.log("Sessions persisted to disk.");
-    } catch (err) {
-      console.error("Failed to save sessions:", err);
     }
-  }
-
-  get(sessionId) {
-    if (!this.store[sessionId]) {
-      this.store[sessionId] = { lastUsed: Date.now() };
-      this.isDirty = true;
+    
+    // Fallback or new session
+    if (!this.localStore[sessionId]) {
+      this.localStore[sessionId] = { lastUsed: Date.now() };
     } else {
-      this.store[sessionId].lastUsed = Date.now();
+      this.localStore[sessionId].lastUsed = Date.now();
     }
-    return this.store[sessionId];
+    return this.localStore[sessionId];
   }
 
-  set(sessionId, data) {
-    this.store[sessionId] = { ...data, lastUsed: Date.now() };
-    this._scheduleSave();
-  }
-
-  destroy(sessionId) {
-    if (this.store[sessionId]) {
-      delete this.store[sessionId];
-      this._scheduleSave();
-      console.log(`Session ${sessionId} destroyed.`);
+  async set(sessionId, data) {
+    const sessionData = { ...data, lastUsed: Date.now() };
+    
+    if (this.isConnected) {
+      await this.client.set(`session:${sessionId}`, JSON.stringify(sessionData), {
+        EX: this.ttl
+      });
+    } else {
+      this.localStore[sessionId] = sessionData;
     }
   }
 
-  cleanup() {
-    const now = Date.now();
-    let count = 0;
-    for (const id in this.store) {
-      if (now - this.store[id].lastUsed > this.ttl) {
-        delete this.store[id];
-        count++;
+  async destroy(sessionId) {
+    if (this.isConnected) {
+      await this.client.del(`session:${sessionId}`);
+    }
+    if (this.localStore[sessionId]) {
+      delete this.localStore[sessionId];
+    }
+    console.log(`Session ${sessionId} destroyed.`);
+  }
+
+  async markModified(sessionId) {
+    // In Redis, 'markModified' is essentially a refresh of the TTL, 
+    // but since our sessions are often mutated as objects in JS,
+    // we need to ensure the updated object is actually saved.
+    // However, the current code pattern usually calls markModified AFTER changing the session object.
+    // To support that pattern with Redis, we'd need to re-SET the whole object.
+    
+    // Better pattern: fetch, modify, save.
+    // But for compatibility with existing code:
+    if (this.localStore[sessionId]) {
+      this.localStore[sessionId].lastUsed = Date.now();
+      if (this.isConnected) {
+        await this.set(sessionId, this.localStore[sessionId]);
       }
     }
-    if (count > 0) {
-      console.log(`Cleaned up ${count} expired sessions.`);
-      this._scheduleSave();
+  }
+
+  // This is used in the voice handler to ensure the session object is updated
+  async saveSession(sessionId, session) {
+    await this.set(sessionId, session);
+  }
+
+  async close() {
+    if (this.client) {
+      await this.client.quit();
     }
   }
 
-  // Mark session as updated and schedule a save
-  markModified(sessionId) {
-    if (this.store[sessionId]) {
-      this.store[sessionId].lastUsed = Date.now();
-    }
-    this._scheduleSave();
-  }
-
-  // Simplified trigger-based save or we could use a debounced save
-  async update(sessionId, updateFn) {
-    const session = this.get(sessionId);
-    updateFn(session);
-    this._scheduleSave();
-  }
-
-  close() {
-    if (this.cleanupInterval) {
-      clearInterval(this.cleanupInterval);
-    }
-    if (this.saveTimeout) {
-      clearTimeout(this.saveTimeout);
-      this.saveTimeout = null;
-    }
-  }
+  // Compatibility methods (noop or simplified)
+  async load() { /* No-op for Redis */ }
+  async save() { /* No-op for Redis */ }
+  cleanup() { /* Managed by Redis TTL */ }
 }
 
 module.exports = SessionStore;

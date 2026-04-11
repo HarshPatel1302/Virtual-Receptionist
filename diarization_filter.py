@@ -92,21 +92,16 @@ class SmartAudioFilter:
                         print(f"Decoding Error: {e}")
                         continue
 
-                    # --- IMMEDIATE PASS-THROUGH LOGIC ---
-                    # Only send if not explicitly muted by the last diarization check
-                    if not self.should_mute:
-                        await websocket.send(json.dumps({
-                            "type": "filtered_audio",
-                            "audio": audio_base64,
-                            "speaker": self.primary_speaker_label or "INITIAL_WAVE"
-                        }))
-                    elif self.primary_speaker_label is None:
-                        # Warmup always sends
-                        await websocket.send(json.dumps({
-                            "type": "filtered_audio",
-                            "audio": audio_base64,
-                            "speaker": "WARMUP"
-                        }))
+                    # --- OPTIMIZED STATUS LOGIC ---
+                    # We no longer send the audio back. We only send a 'status_update' 
+                    # when the speaker state changes.
+                    is_primary = (self.primary_speaker_label is None or not self.should_mute)
+                    
+                    await websocket.send(json.dumps({
+                        "type": "speaker_status",
+                        "is_primary": is_primary,
+                        "speaker": self.primary_speaker_label or "WARMUP"
+                    }))
 
                     # Prevent buffer from growing infinitely if diarization is slow
                     MAX_BUFFER = self.sample_rate * 10 # 10 seconds max

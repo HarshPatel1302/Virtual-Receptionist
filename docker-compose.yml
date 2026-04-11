@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  # --- Node.js API Gateway & Orchestrator ---
+  api-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - WS_PORT=3001
+      - FILTER_WS_URL=ws://audio-filter:5001
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./public:/usr/src/app/public
+      - ./member_details.json:/usr/src/app/member_details.json
+    depends_on:
+      - audio-filter
+      - redis
+    networks:
+      - internal-network
+
+  # --- Python Audio Diarization Filter ---
+  audio-filter:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    container_name: audio-filter
+    environment:
+      - PYTHONUNBUFFERED=1
+      # Note: HF_TOKEN should be passed here or kept in .env
+    env_file:
+      - .env
+    expose:
+      - "5001"
+    networks:
+      - internal-network
+    # pyannote is memory intensive, using some limit is good
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  # --- Redis for Transient State Management ---
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    expose:
+      - "6379"
+    networks:
+      - internal-network
+    volumes:
+      - redis-data:/data
+
+networks:
+  internal-network:
+    driver: bridge
+
+volumes:
+  redis-data:

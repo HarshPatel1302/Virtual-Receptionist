@@ -19,12 +19,11 @@ async function createApp(options = {}) {
   app.use(express.json({ limit: "1mb" }));
   app.use(express.static(path.join(__dirname, "public")));
 
-  const sessionsPath = options.sessionsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "sessions.json"));
   const sessionStore = new SessionStore({ 
-    filePath: sessionsPath,
-    saveDelay: process.env.NODE_ENV === "test" ? 0 : 5000
+    redisUrl: process.env.REDIS_URL,
+    ttl: 15 * 60
   });
-  if (sessionsPath) await sessionStore.load();
+  await sessionStore.connect();
 
   const visitorLogsPath = options.visitorLogsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "visitor_logs.json"));
   const visitorLogStore = new VisitorLogStore({ filePath: visitorLogsPath });
@@ -151,13 +150,13 @@ async function createApp(options = {}) {
     const message = typeof req.body?.message === "string" ? req.body.message : "";
     const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "default";
 
-    const session = sessionStore.get(sessionId);
+    const session = await sessionStore.get(sessionId);
 
     const trimmed = message.trim();
 
     if (/^[1-9]$/.test(trimmed)) {
       const reply = handleNumberReply(trimmed, session);
-      sessionStore.markModified(sessionId);
+      await sessionStore.markModified(sessionId);
       return res.json({ reply });
     }
 
@@ -194,7 +193,7 @@ async function createApp(options = {}) {
     }
 
     const responseText = buildResponse(findResult, trimmed, session);
-    sessionStore.markModified(sessionId);
+    await sessionStore.markModified(sessionId);
     return res.json({ reply: responseText });
   });
 
@@ -207,10 +206,10 @@ async function createApp(options = {}) {
     const params = req.body?.params && typeof req.body.params === "object" ? req.body.params : {};
     const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "default";
 
-    const session = sessionStore.get(sessionId);
+    const session = await sessionStore.get(sessionId);
 
     const result = await executeTool(toolName, params, session);
-    sessionStore.markModified(sessionId);
+    await sessionStore.markModified(sessionId);
     res.json(result);
   });
 
@@ -228,10 +227,10 @@ async function createApp(options = {}) {
     }
   });
 
-  app.post("/session/cleanup", (req, res) => {
+  app.post("/session/cleanup", async (req, res) => {
     const { sessionId } = req.body;
     if (sessionId) {
-      sessionStore.destroy(sessionId);
+      await sessionStore.destroy(sessionId);
       res.json({ success: true, message: `Session ${sessionId} cleaned up.` });
     } else {
       res.status(400).json({ success: false, message: "No sessionId provided." });
@@ -252,10 +251,11 @@ function createVoiceWss(options = {}) {
 
   // --- CONNECT TO PYTHON DIARIZATION FILTER ---
   let filterWs = null;
+  const filterUrl = process.env.FILTER_WS_URL || "ws://localhost:5001";
   function connectToFilter() {
-    filterWs = new WebSocket("ws://localhost:5001");
-    filterWs.on("open", () => console.log("Connected to Python Audio Filter"));
-    filterWs.on("error", (err) => console.warn("Filter connection failed (is diarization_filter.py running?):", err.message));
+    filterWs = new WebSocket(filterUrl);
+    filterWs.on("open", () => console.log(`Connected to Python Audio Filter at ${filterUrl}`));
+    filterWs.on("error", (err) => console.warn(`Filter connection to ${filterUrl} failed:`, err.message));
     filterWs.on("close", () => {
         console.log("Filter disconnected, retrying in 5s...");
         setTimeout(connectToFilter, 5000);
@@ -265,6 +265,7 @@ function createVoiceWss(options = {}) {
 
   wss.on("connection", (ws) => {
     let currentSessionId = "default-voice";
+    let isPrimaryActive = true; // Default to TRUE for fast start
     
     // Initialize Opus Decoder for this connection
     let decoder = null;
@@ -274,22 +275,19 @@ function createVoiceWss(options = {}) {
       console.warn("Could not init OpusScript on server:", err.message);
     }
 
-    // Handle message from the Python Filter back to THIS specific browser connection
+    // Handle STATUS message from the Python Filter
     const filterMessageHandler = (filterMsg) => {
       try {
         const filterData = JSON.parse(filterMsg);
-        if (filterData.type === "filtered_audio" && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({
-            type: "filtered_audio",
-            audio: filterData.audio,
-            is_primary: true
-          }));
+        if (filterData.type === "speaker_status") {
+          isPrimaryActive = filterData.is_primary;
         }
       } catch (e) {
         console.error("Error parsing filter message:", e);
       }
     };
 
+    // Attach listener ONCE for the duration of this browser connection
     if (filterWs) {
       filterWs.on("message", filterMessageHandler);
     }
@@ -300,44 +298,47 @@ function createVoiceWss(options = {}) {
 
       if (message.sessionId && sessionStore) {
         currentSessionId = message.sessionId;
-        session = sessionStore.get(currentSessionId);
+        session = await sessionStore.get(currentSessionId);
       }
 
-      // Re-attach filter listener to ensure we use the current connection
-      if (filterWs) {
-        filterWs.removeListener("message", filterMessageHandler);
-        filterWs.on("message", filterMessageHandler);
-      }
+      // NO RE-ATTACHMENT HERE - FIXED BUG
 
       // --- HANDLE AUDIO RELAY TO FILTER ---
       if (message.type === "audio") {
         let audioToForward = message.audio;
+        let pcmBase64 = null;
         
         // If audio is compressed as Opus, decode it back to PCM for the filter/Gemini
         if (message.mimeType === "audio/opus" && decoder) {
             try {
                 const opusBuffer = Buffer.from(message.audio, "base64");
                 const pcmBuffer = decoder.decode(opusBuffer);
-                audioToForward = pcmBuffer.toString("base64");
+                pcmBase64 = pcmBuffer.toString("base64");
+                audioToForward = pcmBase64;
             } catch (err) {
                 console.error("Opus Server Decoding Error:", err);
             }
+        } else {
+            pcmBase64 = message.audio;
         }
 
+        // 1. Forward to Python for ANALYSIS (No need to wait for response)
         if (filterWs?.readyState === WebSocket.OPEN) {
             filterWs.send(JSON.stringify({
                 type: "audio",
                 audio: audioToForward,
                 sessionId: currentSessionId
             }));
-        } else {
-            // FALLBACK: If filter is down, send directly back to browser as "filtered_audio"
-            // This ensures Gemini still works even if the Python script is not running.
+        }
+
+        // 2. IMMEDIATELY relay back to browser if filter status says OK
+        // We use pcmBase64 to ensure Gemini always gets clean PCM
+        if (isPrimaryActive || !filterWs || filterWs.readyState !== WebSocket.OPEN) {
             ws.send(JSON.stringify({
                 type: "filtered_audio",
-                audio: audioToForward,
+                audio: pcmBase64,
                 is_primary: true,
-                speaker: "FALLBACK_PCM"
+                speaker: isPrimaryActive ? "PRIMARY" : "FALLBACK"
             }));
         }
       }
@@ -356,7 +357,7 @@ function createVoiceWss(options = {}) {
       // Handle tool_call from frontend
       if (message.type === "tool_call") {
         const result = await executeTool(message.toolName, message.params, session);
-        if (sessionStore) sessionStore.markModified(currentSessionId);
+        if (sessionStore) await sessionStore.markModified(currentSessionId);
         ws.send(
           JSON.stringify({
             type: "tool_result",
@@ -390,7 +391,7 @@ function createVoiceWss(options = {}) {
         }
 
         session.pendingList = null;
-        if (sessionStore) sessionStore.markModified(currentSessionId);
+        if (sessionStore) await sessionStore.markModified(currentSessionId);
         ws.send(
           JSON.stringify({
             type: "selection_result",

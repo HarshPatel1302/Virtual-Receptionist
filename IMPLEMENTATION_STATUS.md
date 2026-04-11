@@ -15,10 +15,12 @@ Last updated: 2026-04-10
 - **Adaptive Silence Detection:** Client-side RMS tracking in `audioProcessor.js` and server-side energy checks in `diarization_filter.py`.
 - **Performance Monitoring:** Added high-resolution timing logs for diarization latency tracking.
 - **Robustness:** Fixed critical Node.js crashes (`ReferenceError: session is not defined`) and Python `RuntimeWarnings`.
+- **Microservices Architecture:** Transitioned to a containerized multi-service model using Docker Compose.
+- **Stateless State Management:** Replaced file-based sessions with a centralized Redis store for scalability and high availability.
+- **Internal Service Communication:** Decoupled Node Gateway and Python AI Filter with environment-based WebSocket routing.
 - **Data loading:** `member_details.json` loaded at startup (`server.js`)
 - **Indexing:** expanded + indexed once at startup (`memberIndex.js`)
 - **Search flow:** Exact match, token combination match, last-name match, and fuzzy match (Fuse.js).
-- **Session state:** Persisted `SessionStore` with throttled disk writes and TTL cleanup.
 - **UI:** Single-file chat app with "Reset Filter" capability and visual feedback.
 
 ## In Progress / Next
