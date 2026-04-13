@@ -1,30 +1,19 @@
 const Fuse = require("fuse.js");
+const doubleMetaphone = require("talisman/phonetics/double-metaphone");
 
 let memberMap = Object.create(null);
 let phoneticMap = Object.create(null);
 let fuse = null;
 let allExpanded = [];
 
-function soundex(s) {
-  const a = String(s).toLowerCase().split("");
-  const f = a.shift();
-  const r = [];
-  const m = {
-    a: "", e: "", i: "", o: "", u: "", y: "", h: "", w: "",
-    b: 1, f: 1, p: 1, v: 1,
-    c: 2, g: 2, j: 2, k: 2, q: 2, s: 2, x: 2, z: 2,
-    d: 3, t: 3,
-    l: 4,
-    m: 5, n: 5,
-    r: 6,
-  };
-
-  for (const c of a) {
-    const v = m[c];
-    if (v && v !== r[r.length - 1]) r.push(v);
-  }
-
-  return (f + r.join("").padEnd(3, "0")).substring(0, 4).toUpperCase();
+/**
+ * Phonetic generator using Double Metaphone.
+ * Returns the primary phonetic key.
+ */
+function getPhoneticKey(s) {
+  if (!s) return "";
+  const [primary] = doubleMetaphone(s);
+  return primary;
 }
 
 function normalizeName(name) {
@@ -84,10 +73,12 @@ function buildIndex(expanded) {
       if (!memberMap[fullKey]) memberMap[fullKey] = [];
       memberMap[fullKey].push(record);
 
-      // Index by Soundex for phonetic matching
-      const pKey = soundex(fullKey);
-      if (!phoneticMap[pKey]) phoneticMap[pKey] = [];
-      phoneticMap[pKey].push(record);
+      // Index by Double Metaphone for phonetic matching
+      const pKey = getPhoneticKey(fullKey);
+      if (pKey) {
+        if (!phoneticMap[pKey]) phoneticMap[pKey] = [];
+        phoneticMap[pKey].push(record);
+      }
     }
 
     const tokens = fullKey ? fullKey.split(" ").filter(Boolean) : [];
@@ -147,8 +138,8 @@ function findMember(userMessage) {
 
   // 4. Phonetic Match (Handle similar sounding mis-recognitions like Scape/Scan)
   if (normalized) {
-    const pKey = soundex(normalized);
-    if (phoneticMap[pKey]) {
+    const pKey = getPhoneticKey(normalized);
+    if (pKey && phoneticMap[pKey]) {
       return { results: phoneticMap[pKey], confidence: "phonetic" };
     }
   }

@@ -162,7 +162,7 @@ async function createApp(options = {}) {
 
     if (!trimmed) {
       return res.json({
-        reply: `Hello! 👋 I am the Greenscape Security Assistant. I can help 
+        reply: `Hello! 👋 I am Priya, your CyberOne Assistant. I can help 
     you with visitor registration. Please tell me who you 
     are here to visit.`,
       });
@@ -171,7 +171,7 @@ async function createApp(options = {}) {
     const lower = trimmed.toLowerCase();
     if (greetings.has(lower)) {
       return res.json({
-        reply: `Hello! 👋 I am the Greenscape Security Assistant. I can help 
+        reply: `Hello! 👋 I am Priya, your CyberOne Assistant. I can help 
     you with visitor registration. Please tell me who you 
     are here to visit.`,
       });
@@ -248,48 +248,45 @@ function createVoiceWss(options = {}) {
   });
 
   const sessionStore = options.sessionStore;
-
-  // --- CONNECT TO PYTHON DIARIZATION FILTER ---
-  let filterWs = null;
   const filterUrl = process.env.FILTER_WS_URL || "ws://localhost:5001";
-  function connectToFilter() {
-    filterWs = new WebSocket(filterUrl);
-    filterWs.on("open", () => console.log(`Connected to Python Audio Filter at ${filterUrl}`));
-    filterWs.on("error", (err) => console.warn(`Filter connection to ${filterUrl} failed:`, err.message));
-    filterWs.on("close", () => {
-        console.log("Filter disconnected, retrying in 5s...");
-        setTimeout(connectToFilter, 5000);
-    });
-  }
-  connectToFilter();
 
   wss.on("connection", (ws) => {
     let currentSessionId = "default-voice";
-    let isPrimaryActive = true; // Default to TRUE for fast start
-    
-    // Initialize Opus Decoder for this connection
+    let isPrimaryActive = true; 
+    let filterWs = null;
     let decoder = null;
+
+    // --- CONNECT TO PYTHON DIARIZATION FILTER (Per-Session) ---
+    function connectToFilter() {
+      filterWs = new WebSocket(filterUrl);
+      filterWs.on("open", () => {
+        console.log(`[Session: ${currentSessionId}] Connected to Python Filter`);
+      });
+      filterWs.on("message", (msg) => {
+        try {
+          // Forward DIARIZATION STATUS to Browser (Small JSON)
+          // Browser uses this to decide if it should send audio to Gemini
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(msg); 
+          }
+          
+          const data = JSON.parse(msg);
+          if (data.type === "speaker_status") {
+            isPrimaryActive = data.is_primary;
+          }
+        } catch (e) {}
+      });
+      filterWs.on("error", (err) => console.warn("Filter error:", err.message));
+      filterWs.on("close", () => {
+        console.log(`[Session: ${currentSessionId}] Filter disconnected`);
+      });
+    }
+    connectToFilter();
+
     try {
       decoder = new OpusScript(16000, 1, OpusScript.Application.VOIP);
     } catch (err) {
       console.warn("Could not init OpusScript on server:", err.message);
-    }
-
-    // Handle STATUS message from the Python Filter
-    const filterMessageHandler = (filterMsg) => {
-      try {
-        const filterData = JSON.parse(filterMsg);
-        if (filterData.type === "speaker_status") {
-          isPrimaryActive = filterData.is_primary;
-        }
-      } catch (e) {
-        console.error("Error parsing filter message:", e);
-      }
-    };
-
-    // Attach listener ONCE for the duration of this browser connection
-    if (filterWs) {
-      filterWs.on("message", filterMessageHandler);
     }
 
     ws.on("message", async (data) => {
@@ -301,46 +298,31 @@ function createVoiceWss(options = {}) {
         session = await sessionStore.get(currentSessionId);
       }
 
-      // NO RE-ATTACHMENT HERE - FIXED BUG
-
-      // --- HANDLE AUDIO RELAY TO FILTER ---
+      // --- HANDLE AUDIO RELAY TO FILTER (Analysis Only) ---
       if (message.type === "audio") {
-        let audioToForward = message.audio;
-        let pcmBase64 = null;
+        let pcmBuffer = null;
         
-        // If audio is compressed as Opus, decode it back to PCM for the filter/Gemini
         if (message.mimeType === "audio/opus" && decoder) {
             try {
                 const opusBuffer = Buffer.from(message.audio, "base64");
-                const pcmBuffer = decoder.decode(opusBuffer);
-                pcmBase64 = pcmBuffer.toString("base64");
-                audioToForward = pcmBase64;
+                pcmBuffer = decoder.decode(opusBuffer);
             } catch (err) {
                 console.error("Opus Server Decoding Error:", err);
             }
         } else {
-            pcmBase64 = message.audio;
+            pcmBuffer = Buffer.from(message.audio, "base64");
         }
 
-        // 1. Forward to Python for ANALYSIS (No need to wait for response)
+        if (!pcmBuffer) return;
+
+        // Forward to Python for ANALYSIS (BINARY TRANSFER)
         if (filterWs?.readyState === WebSocket.OPEN) {
-            filterWs.send(JSON.stringify({
-                type: "audio",
-                audio: audioToForward,
-                sessionId: currentSessionId
-            }));
+            filterWs.send(pcmBuffer); // Raw binary buffer
         }
 
-        // 2. IMMEDIATELY relay back to browser if filter status says OK
-        // We use pcmBase64 to ensure Gemini always gets clean PCM
-        if (isPrimaryActive || !filterWs || filterWs.readyState !== WebSocket.OPEN) {
-            ws.send(JSON.stringify({
-                type: "filtered_audio",
-                audio: pcmBase64,
-                is_primary: true,
-                speaker: isPrimaryActive ? "PRIMARY" : "FALLBACK"
-            }));
-        }
+        // REDUNDANT RELAY REMOVED: 
+        // We no longer send the audio back to the browser (type: "filtered_audio").
+        // The browser now sends directly to Gemini to eliminate the double-hop delay.
       }
 
       // Handle filter reset command
@@ -402,9 +384,10 @@ function createVoiceWss(options = {}) {
   });
 
     ws.on("close", () => {
-      console.log("Voice session ended");
+      console.log(`[Session: ${currentSessionId}] Voice session ended`);
       if (filterWs) {
-        filterWs.removeListener("message", filterMessageHandler);
+        filterWs.close();
+        filterWs = null;
       }
       if (decoder) {
         try { decoder.delete(); } catch(e){}

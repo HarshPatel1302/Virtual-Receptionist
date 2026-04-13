@@ -4,37 +4,27 @@ This document provides a technical description of the 4-stage real-time audio pr
 
 ## 1. Client-Side Capture & VAD
 The pipeline starts in the browser using the Web Audio API.
-
+## 1. Frontend Audio Capture
 - **Component:** `public/audioProcessor.js`
 - **Technology:** `AudioWorkletProcessor`
 - **Voice Activity Detection (VAD):**
-    - **Adaptive Noise Floor:** Continuously tracks background noise RMS using an alpha-filter (`rms < floor * 1.5`).
-    - **Dynamic Threshold:** Calculated as `max(0.003, noiseFloor * 1.2)`.
-    - **VAD Hangover:** A 400ms (15 chunks) hangover period is applied after sound stops to prevent clipping the ends of words.
-    - **Buffering:** Audio is accumulated into 4096-sample `Int16` buffers for transmission.
+    - **Continuous Streaming:** Always transmits audio (including silence) to Gemini to enable instant server-side endpointing.
+    - **Buffering:** 2048-sample `Int16` buffers (128ms latency at 16kHz).
+    - **Adaptive Volume:** Tracks RMS for visual UI feedback.
 
-## 2. Server-Side Relay (Node.js)
-The Node.js server acts as the central hub for audio routing.
+## 2. Dual-Path Audio Routing
+The system uses a parallel routing strategy to minimize latency:
+1. **Primary Path (Direct-to-AI):** `voiceClient.js` streams audio directly to Gemini (Google Cloud).
+2. **Analysis Path (Background Diarization):** `voiceClient.js` simultaneously sends audio (Opus-encoded) to the Node server for diarization.
 
-- **Component:** `serverApp.js`
-- **Protocol:** WebSocket (Port 3001)
-- **Decoding:** Opus-encoded audio from the client is decoded back to raw PCM using `OpusScript` for analysis.
-- **Fail-Safe Relay:** If the Python Diarization Filter is disconnected, the server automatically bypasses filtering and relays audio directly back to the browser as `filtered_audio` to ensure basic functionality.
-
-## 3. Python Diarization Filter
-A dedicated AI service that mutes background noise by locking onto a primary speaker.
-
-- **Component:** `diarization_filter.py`
-- **Model:** `pyannote/speaker-diarization-3.1` (running via `pyannote.audio`)
-- **Optimization Strategy (Sliding Window):**
-    - **Window Size:** 1.5 seconds.
-    - **Overlap:** 1.0 second.
-    - **Frequency:** The AI analyzes the voice every 0.5 seconds.
-- **Muting Logic:** If the analysis identifies only background speakers, the `should_mute` flag is set, suppressing the audio stream until the primary speaker returns.
-- **Memory Safety:** A 10-second hard limit on the audio buffer prevents memory leaks or processing backlogs.
+## 3. Server-Side Diarization (Node & Python)
+- **Node Gateway (`serverApp.js`):** Receives Opus audio, decodes it, and forwards raw PCM to Python.
+- **Python Filter (`diarization_filter.py`):** Uses `pyannote/speaker-diarization-3.1` to lock onto the primary speaker.
+- **Feedback Loop:** Node sends tiny `speaker_status` JSON messages back to the browser.
+- **Client-Side Muting:** The browser uses these status messages to pause/resume the Primary Path to Gemini, filtering out background noise without adding network delay.
 
 ## 4. Gemini Live API Integration
-The final destination for the "cleaned" audio stream.
+The browser manages the Gemini Live WebSocket, sending immediate PCM audio and receiving real-time multimodal responses.
 
 - **Component:** `public/voiceClient.js`
 - **API:** `GenerativeService.BidiGenerateContent` (WebSocket)

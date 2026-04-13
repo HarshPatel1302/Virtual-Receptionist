@@ -9,6 +9,11 @@ class SessionStore {
     
     // Fallback in-memory store if Redis is unavailable
     this.localStore = Object.create(null);
+
+    // Periodic cleanup for localStore to prevent memory leaks
+    this.cleanupInterval = setInterval(() => {
+      this.cleanup();
+    }, 5 * 60 * 1000); // Every 5 minutes
   }
 
   async connect() {
@@ -87,6 +92,9 @@ class SessionStore {
   }
 
   async close() {
+    if (this.cleanupInterval) {
+      clearInterval(this.cleanupInterval);
+    }
     if (this.client) {
       await this.client.quit();
     }
@@ -95,7 +103,23 @@ class SessionStore {
   // Compatibility methods (noop or simplified)
   async load() { /* No-op for Redis */ }
   async save() { /* No-op for Redis */ }
-  cleanup() { /* Managed by Redis TTL */ }
+  
+  cleanup() {
+    const now = Date.now();
+    const expiryMs = this.ttl * 1000;
+    let count = 0;
+    
+    for (const sid in this.localStore) {
+      if (now - this.localStore[sid].lastUsed > expiryMs) {
+        delete this.localStore[sid];
+        count++;
+      }
+    }
+    
+    if (count > 0) {
+      console.log(`SessionStore: Cleaned up ${count} expired local sessions.`);
+    }
+  }
 }
 
 module.exports = SessionStore;

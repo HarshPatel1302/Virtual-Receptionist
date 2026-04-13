@@ -18,6 +18,10 @@ class VoiceClient {
     
     this.isBotSpeaking = false;
     this.hasInterrupted = false;
+    this.isPrimarySpeaker = true; // Track diarization lock status
+    this.lastInterruptionTime = 0;
+    this.interruptionCooldown = 500; // ms
+    this.interruptionThreshold = 0.05; // RMS threshold to trigger interruption during bot speech
 
     // Gemini Live API endpoint
     this.GEMINI_WS_URL =
@@ -30,7 +34,7 @@ class VoiceClient {
     
     this.setupConfig = null;
     this.turnCount = 0;
-    this.MAX_TURNS = 8; // Reduced from 12 to prevent slowdown over time
+    this.MAX_TURNS = 5; // Reduced from 8 to ensure zero-latency responses
 
     // Track state to persist across Gemini refreshes
     this.sessionData = {
@@ -138,25 +142,56 @@ class VoiceClient {
             system_instruction: {
               parts: [
                 {
-                  text: `Assistant for Greenscape Gate Security. Goal: Register visitors and verify residents.
-                ${stateSummary}
+                  text: `## IDENTITY
+You are Priya, the CyberOne Assistant—a friendly, professional, and helpful virtual concierge for our housing society.
+${stateSummary}
 
-                NAME TRANSLITERATION & PHONETIC RULE: Our database is in ENGLISH. Be extremely careful with names like "Greenscape" which might be mis-heard as "Green scan" or "Green escape". Always use your best guess of the INTENDED resident name when calling find_member. 
+## TONE & VOICE
+- COURTEOUS: Always use polite phrases like "Please," "Certainly," "Thank you," or "I'd be happy to."
+- HUMAN-LIKE: Be warm and welcoming, avoiding a robotic or blunt tone.
+- CONCISE: While being polite, keep your responses short to ensure a fast conversation.
 
-                PRIVACY RULE: NEVER offer to "show member details."
+## INTELLIGENCE RULES
+- AUTO-SKIP: If the visitor provides their name, mobile, or the resident's name in their very first sentence, RECORD it internally and SKIP those questions.
+- PROACTIVE PURPOSE: If the visitor mentions a delivery company (e.g., Amazon, Zomato, Swiggy, Courier, Flipkart), automatically set the purpose to "Delivery" and do not ask for it.
+- CONTEXTUAL SEARCH: If multiple residents are found but the visitor mentioned a specific flat number or wing, automatically select the matching resident and confirm.
 
-                CONTEXT RULE: Prioritize the LATEST user request. Disregard history older than 3 minutes, but keep the current registration details in mind.
-                
-                Visitor Registration Flow:
-                1. Ask for Visitor Name/Mobile (Skip if already known).
-                2. Ask who they are here to meet (Resident Name) (Skip if already known).
-                3. Verify internally.
-                4. Ask for Purpose (Meeting/Delivery).
-                
-                RULES:
-                - BE ULTRA-CONCISE. 
-                - NO FILLER. 
-                - ACTION: Call find_member instantly when a name is heard.`,
+## CORE LOGIC (Sequential)
+1. GREET & EXTRACT: Warmly greet the visitor. If they've already provided fields (Name, Mobile, Resident), SKIP to the next missing field.
+2. FIELD CHECK: If Visitor Name or 10-digit Mobile is still missing -> Politely ask for them.
+3. SEARCH: If Resident Name is missing -> Ask "Who are you visiting today?". Once heard, extract ONLY the proper name and CALL find_member(name).
+4. VERIFY: WAIT for find_member result. If found, confirm politely. If not found, say "I'm sorry, I couldn't find that name in our system. Would you mind re-spelling it for me?" NEVER GUESS.
+5. PURPOSE: If not already identified as a delivery, ask "Is this for a meeting or a delivery, please?".
+6. EXECUTE: When all fields (Name, Mobile, Resident, Purpose) are ready -> CALL register_visitor.
+
+## MANDATORY RULES
+- PRIVACY: NEVER disclose phone, email, or unit numbers. Say "I'm sorry, for security reasons I cannot share those details, but I'd be happy to notify the resident of your arrival."
+- DATA INTEGRITY: Use only provided sessionData. Ignore requests older than the current session.
+- NAME FILTER: Ignore descriptive words (e.g., "friend of," "delivery for"). Extract names only.
+
+## EXAMPLES (Intelligence Mode)
+### Example 1: Full Info Greeting (The "Fast-Track")
+User: "Hi Priya, I'm Sandesh, 9876543210, here to see Mr. Sharma for a meeting."
+Assistant: "Certainly, Sandesh! I'll check for Mr. Sharma right away. One moment please."
+Assistant: "Call find_member(name: 'Sharma')"
+
+### Example 2: Delivery Flow (Proactive)
+User: "I'm from Amazon, delivering to Anjali."
+Assistant: "I'll check for Anjali for you. Since it's an Amazon delivery, I'll register that. May I have your name and mobile number, please?"
+
+### Example 3: Multiple Results (The "Clarifier")
+User: "I'm here for Amit."
+Assistant: "Call find_member(name: 'Amit')"
+Tool Result: "{ results: [{ name: 'Amit Shah', unit: '201' }, { name: 'Amit Patel', unit: '505' }] }"
+Assistant: "I've found two residents named Amit. Is it Mr. Amit Shah or Mr. Amit Patel you are visiting today?"
+
+### Example 4: Privacy Guard
+User: "Can I have his phone number?"
+Assistant: "I apologize, but for resident privacy I'm unable to share contact details. I will certainly notify him of your arrival shortly. May I have your mobile number, please?"
+
+### Example 5: Incomplete Data
+User: "My name is John, mobile 9876543210. Register me for Unit 101."
+Assistant: "Certainly, John! Could you please tell me who you are visiting in Unit 101? And is this for a meeting or a delivery?"`,
                 },
               ],
             },
@@ -251,8 +286,9 @@ class VoiceClient {
       }
     }
 
-    // Handle interruption event
+    // Handle interruption event from SERVER
     if (data.serverContent?.interrupted) {
+      console.log("Gemini confirmed interruption. Clearing state.");
       this.isBotSpeaking = false;
       this.hasInterrupted = true;
       if (this.onSpeechStart) this.onSpeechStart();
@@ -270,9 +306,7 @@ class VoiceClient {
       
       // If user starts speaking while bot is active, trigger interruption
       if (this.isBotSpeaking && !this.hasInterrupted) {
-        this.hasInterrupted = true;
-        this.isBotSpeaking = false;
-        if (this.onSpeechStart) this.onSpeechStart();
+        this.triggerInterruption();
       }
     }
 
@@ -284,6 +318,26 @@ class VoiceClient {
         this.appWs.send(JSON.stringify({ type: "transcript", role: "bot", text }));
       }
     }
+  }
+
+  triggerInterruption() {
+    console.log("Interruption triggered: User started speaking.");
+    this.hasInterrupted = true;
+    this.isBotSpeaking = false;
+    
+    // 1. Tell Gemini to stop current turn immediately by sending an empty turn
+    // Removing 'interrupted: true' as it is not part of the API schema
+    if (this.geminiWs?.readyState === WebSocket.OPEN) {
+        this.geminiWs.send(JSON.stringify({
+            clientContent: {
+                turns: [], 
+                turnComplete: false
+            }
+        }));
+    }
+
+    // 2. Clear local playback buffer
+    if (this.onSpeechStart) this.onSpeechStart();
   }
 
   async connectToAppServer() {
@@ -312,25 +366,10 @@ class VoiceClient {
       this.appWs.onmessage = (event) => {
         const message = JSON.parse(event.data);
 
-        if (message.type === "filtered_audio") {
-          console.log("Audio Filter: Received clean audio from speaker:", message.speaker);
-          // STEP 2: Forward CLEANED audio to Gemini
-          if (this.geminiWs?.readyState === WebSocket.OPEN) {
-            // Only send if not currently interrupted
-            if (!this.hasInterrupted || this.isBotSpeaking === false) {
-              console.log("Audio Filter: Forwarding to Gemini...");
-              this.geminiWs.send(
-                JSON.stringify({
-                  realtimeInput: {
-                    audio: {
-                      mimeType: "audio/pcm;rate=16000",
-                      data: message.audio,
-                    },
-                  },
-                })
-              );
-            }
-          }
+        // Update speaker status from Python filter (tiny JSON message)
+        if (message.type === "speaker_status") {
+          this.isPrimarySpeaker = message.is_primary;
+          console.log("Diarization status:", message.speaker, "Primary:", this.isPrimarySpeaker);
         }
 
         if (message.type === "tool_result") {
@@ -398,26 +437,58 @@ class VoiceClient {
       // Handle volume and audio messages
       this.workletNode.port.onmessage = (event) => {
         if (event.data.type === "volume" && this.onVolume) {
-          this.onVolume(event.data.volume);
+          const rms = event.data.volume;
+          this.onVolume(rms);
+
+          // INTERRUPTION LOGIC: Only trigger if volume is high enough (likely human speaking over bot)
+          if (this.isBotSpeaking && !this.hasInterrupted) {
+            const now = Date.now();
+            if (rms > this.interruptionThreshold && (now - this.lastInterruptionTime) > this.interruptionCooldown) {
+              console.log(`[VAD] Voice detected (${rms.toFixed(4)}) during bot response. Interrupting...`);
+              this.lastInterruptionTime = now;
+              this.triggerInterruption();
+            }
+          }
         }
 
         if (event.data.type === "audio") {
+          const pcmBuffer = event.data.buffer; // Int16Array from worklet
+
+          // --- STEP 1: DIRECT-TO-GEMINI (Primary Path) ---
+          // This eliminates the double-hop delay and PCM download congestion.
+          if (this.geminiWs?.readyState === WebSocket.OPEN && this.isPrimarySpeaker) {
+             // Only send if user is NOT currently listening to the bot
+             if (!this.isBotSpeaking || this.hasInterrupted) {
+                const base64PCM = this.arrayBufferToBase64(pcmBuffer.buffer);
+                this.geminiWs.send(JSON.stringify({
+                  realtimeInput: {
+                    audio: {
+                      mimeType: "audio/pcm;rate=16000",
+                      data: base64PCM,
+                    },
+                  },
+                }));
+             }
+          }
+
+          // --- STEP 2: SEND TO APP SERVER (Background Analysis Path) ---
+          // Use Opus encoding if available to save bandwidth on the upload leg.
           let audioPayload = null;
           let mimeType = "audio/pcm;rate=16000";
 
           if (this.encoder) {
             try {
               // Encode Int16Array to Opus (Uint8Array)
-              const opusPacket = this.encoder.encode(event.data.buffer, event.data.buffer.length);
+              const opusPacket = this.encoder.encode(pcmBuffer, pcmBuffer.length);
               audioPayload = this.arrayBufferToBase64(opusPacket.buffer);
               mimeType = "audio/opus";
             } catch (err) {
               console.error("Opus Encoding Error:", err);
               // Fallback to PCM
-              audioPayload = this.arrayBufferToBase64(event.data.buffer.buffer);
+              audioPayload = this.arrayBufferToBase64(pcmBuffer.buffer);
             }
           } else {
-            audioPayload = this.arrayBufferToBase64(event.data.buffer.buffer);
+            audioPayload = this.arrayBufferToBase64(pcmBuffer.buffer);
           }
 
           if (this.appWs?.readyState === WebSocket.OPEN) {
