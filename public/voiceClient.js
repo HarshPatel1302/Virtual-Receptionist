@@ -15,7 +15,7 @@ class VoiceClient {
     this.workletNode = null;
     this.isListening = false;
     this.appWsUrl = `ws://${window.location.hostname}:3001`;
-    
+
     this.isBotSpeaking = false;
     this.hasInterrupted = false;
     this.isPrimarySpeaker = true; // Track diarization lock status
@@ -31,7 +31,7 @@ class VoiceClient {
       `?key=${window.GEMINI_API_KEY}`;
 
     this.GEMINI_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
-    
+
     this.setupConfig = null;
     this.turnCount = 0;
     this.MAX_TURNS = 5; // Reduced from 8 to ensure zero-latency responses
@@ -89,7 +89,7 @@ class VoiceClient {
   async start() {
     try {
       this.onStatus("Connecting...");
-      
+
       // Connect to both in parallel
       await Promise.all([
         this.connectToGemini(),
@@ -114,13 +114,13 @@ class VoiceClient {
       this.geminiWs.onopen = () => {
         console.log("Gemini connection opened");
         this.onStatus("Connected to Gemini");
-        
+
         const stateInfo = [];
         if (this.sessionData.visitor_name) stateInfo.push(`Visitor: ${this.sessionData.visitor_name}`);
         if (this.sessionData.visitor_mobile) stateInfo.push(`Mobile: ${this.sessionData.visitor_mobile}`);
         if (this.sessionData.member_name) stateInfo.push(`Meeting: ${this.sessionData.member_name}`);
-        
-        const stateSummary = stateInfo.length > 0 
+
+        const stateSummary = stateInfo.length > 0
           ? `\nCURRENT STATE (DO NOT ASK AGAIN):\n${stateInfo.join("\n")}`
           : "";
 
@@ -216,7 +216,7 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
         console.error("Gemini WS error:", err);
         reject(err);
       };
-      
+
       this.geminiWs.onclose = (event) => {
         console.log(`Gemini disconnected: ${event.code} ${event.reason}`);
         this.onStatus("Gemini disconnected");
@@ -237,7 +237,7 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
       return;
     }
 
-      // Handle tool_call from Gemini
+    // Handle tool_call from Gemini
     if (data.toolCall) {
       const toolCall = data.toolCall.functionCalls[0];
       this.onStatus(`Looking up: ${toolCall.args.name || toolCall.name}`);
@@ -278,7 +278,7 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
       this.hasInterrupted = false;
       this.turnCount++;
       console.log(`Turn complete. Turn count: ${this.turnCount}`);
-      
+
       if (this.turnCount >= this.MAX_TURNS) {
         console.log("Max turns reached. Refreshing Gemini session to maintain performance...");
         this.turnCount = 0;
@@ -298,12 +298,12 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
     if (data.serverContent?.inputTranscription?.text?.trim()) {
       const text = data.serverContent.inputTranscription.text;
       this.onTranscript(text, "user");
-      
+
       // Relay transcript to App Server for terminal logging
       if (this.appWs?.readyState === WebSocket.OPEN) {
         this.appWs.send(JSON.stringify({ type: "transcript", role: "user", text }));
       }
-      
+
       // If user starts speaking while bot is active, trigger interruption
       if (this.isBotSpeaking && !this.hasInterrupted) {
         this.triggerInterruption();
@@ -324,16 +324,16 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
     console.log("Interruption triggered: User started speaking.");
     this.hasInterrupted = true;
     this.isBotSpeaking = false;
-    
+
     // 1. Tell Gemini to stop current turn immediately by sending an empty turn
     // Removing 'interrupted: true' as it is not part of the API schema
     if (this.geminiWs?.readyState === WebSocket.OPEN) {
-        this.geminiWs.send(JSON.stringify({
-            clientContent: {
-                turns: [], 
-                turnComplete: false
-            }
-        }));
+      this.geminiWs.send(JSON.stringify({
+        clientContent: {
+          turns: [],
+          turnComplete: false
+        }
+      }));
     }
 
     // 2. Clear local playback buffer
@@ -349,13 +349,13 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
         console.log("App Server connected");
         resolve();
       };
-      
+
       this.appWs.onerror = (err) => {
         console.error("App WS error:", err);
         this.onStatus("App WS error");
         reject(new Error("Failed to connect to application server"));
       };
-      
+
       this.appWs.onclose = () => {
         console.log("App WS disconnected");
         this.onStatus("App WS disconnected");
@@ -363,8 +363,19 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
 
       // Receive tool results from app server
       // Send them back to Gemini
-      this.appWs.onmessage = (event) => {
-        const message = JSON.parse(event.data);
+      this.appWs.onmessage = async (event) => {
+        let data = event.data;
+        if (data instanceof Blob) {
+          data = await data.text();
+        }
+
+        let message;
+        try {
+          message = JSON.parse(data);
+        } catch (err) {
+          console.debug("Non-JSON message from app server:", data);
+          return;
+        }
 
         // Update speaker status from Python filter (tiny JSON message)
         if (message.type === "speaker_status") {
@@ -457,18 +468,18 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
           // --- STEP 1: DIRECT-TO-GEMINI (Primary Path) ---
           // This eliminates the double-hop delay and PCM download congestion.
           if (this.geminiWs?.readyState === WebSocket.OPEN && this.isPrimarySpeaker) {
-             // Only send if user is NOT currently listening to the bot
-             if (!this.isBotSpeaking || this.hasInterrupted) {
-                const base64PCM = this.arrayBufferToBase64(pcmBuffer.buffer);
-                this.geminiWs.send(JSON.stringify({
-                  realtimeInput: {
-                    audio: {
-                      mimeType: "audio/pcm;rate=16000",
-                      data: base64PCM,
-                    },
+            // Only send if user is NOT currently listening to the bot
+            if (!this.isBotSpeaking || this.hasInterrupted) {
+              const base64PCM = this.arrayBufferToBase64(pcmBuffer.buffer);
+              this.geminiWs.send(JSON.stringify({
+                realtimeInput: {
+                  audio: {
+                    mimeType: "audio/pcm;rate=16000",
+                    data: base64PCM,
                   },
-                }));
-             }
+                },
+              }));
+            }
           }
 
           // --- STEP 2: SEND TO APP SERVER (Background Analysis Path) ---
@@ -525,13 +536,13 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
 
   stop() {
     this.isListening = false;
-    
+
     if (this.geminiWs) {
       this.geminiWs.onclose = null;
       this.geminiWs.close();
       this.geminiWs = null;
     }
-    
+
     if (this.appWs) {
       this.appWs.onclose = null;
       this.appWs.close();
@@ -542,12 +553,12 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
       this.audioContext.close();
       this.audioContext = null;
     }
-    
+
     if (this.encoder) {
       this.encoder.delete();
       this.encoder = null;
     }
-    
+
     this.workletNode = null;
     this.onStatus("Stopped");
   }

@@ -5,3 +5,5 @@ torchaudio
 websockets
 numpy
 scipy
+python-dotenv
+onnxruntime

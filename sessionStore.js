@@ -18,8 +18,11 @@ class SessionStore {
 
   async connect() {
     try {
-      this.client = createClient({ url: this.redisUrl });
-      this.client.on("error", (err) => console.error("Redis Client Error", err));
+      this.client = createClient({ 
+        url: this.redisUrl,
+        socket: { reconnectStrategy: false }
+      });
+      this.client.on("error", (err) => console.error("Redis Client Error", err.message));
       await this.client.connect();
       this.isConnected = true;
       console.log(`Connected to Redis at ${this.redisUrl}`);
