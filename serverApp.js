@@ -6,6 +6,10 @@ const path = require("path");
 const WebSocket = require("ws");
 const multer = require("multer");
 const OpusScript = require("opusscript");
+const jwt = require("jsonwebtoken");
+const bcrypt = require("bcryptjs");
+
+const JWT_SECRET = process.env.JWT_SECRET || "one-stream-secret-key-2026";
 
 const { expandMembers, buildIndex, findMember } = require("./memberIndex");
 const { buildResponse, handleNumberReply, getLLMResponse } = require("./responseBuilder");
@@ -14,6 +18,19 @@ const { executeTool } = require("./toolExecutor");
 const SessionStore = require("./sessionStore");
 const VisitorLogStore = require("./visitorLogStore");
 
+// Middleware to verify JWT
+const authenticateToken = (req, res, next) => {
+  const authHeader = req.headers["authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+  if (!token) return res.status(401).json({ success: false, message: "Access denied. No token provided." });
+
+  jwt.verify(token, JWT_SECRET, (err, user) => {
+    if (err) return res.status(403).json({ success: false, message: "Invalid or expired token." });
+    req.user = user;
+    next();
+  });
+};
+
 async function createApp(options = {}) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
@@ -21,7 +38,7 @@ async function createApp(options = {}) {
 
   const sessionStore = new SessionStore({ 
     redisUrl: process.env.REDIS_URL,
-    ttl: 15 * 60
+    ttl: 60 * 60
   });
   await sessionStore.connect();
 
@@ -71,52 +88,33 @@ async function createApp(options = {}) {
   });
   const upload = multer({ storage });
 
-  // --- Mock Auth & API Prefix for Local Testing ---
+  // --- Real Auth & API Prefix ---
   const apiRouter = express.Router();
   
-  apiRouter.post("/login", (req, res) => {
-    console.log("Mock login for user:", req.body.username);
-    res.json({
-      success: true,
-      token: "mock-token-123456789",
-      message: "Logged in successfully to local mock backend"
-    });
+  apiRouter.post("/login", async (req, res) => {
+    const { username, password } = req.body;
+    try {
+      const usersData = await fs.promises.readFile(path.join(__dirname, "users.json"), "utf8");
+      const users = JSON.parse(usersData);
+      const user = users.find(u => u.username === username);
+
+      if (user && await bcrypt.compare(password, user.passwordHash)) {
+        const token = jwt.sign({ username: user.username }, JWT_SECRET, { expiresIn: "24h" });
+        return res.json({
+          success: true,
+          token,
+          message: "Logged in successfully"
+        });
+      }
+      res.status(401).json({ success: false, message: "Invalid username or password" });
+    } catch (err) {
+      console.error("Login error:", err);
+      res.status(500).json({ success: false, message: "Server error during login" });
+    }
   });
 
-  // Re-use existing handlers for /api prefix
-  const handleEntry = (req, res) => {
-    const { mobile_number, name } = req.body;
-    const numStr = String(mobile_number);
-    const isValidMobile = /^[6-9]\d{9}$/.test(numStr);
-    const isDummy = /^(.)\1{9}$/.test(numStr) || numStr === "1234567890";
-    if (!isValidMobile || isDummy) return res.status(400).json({ success: false, message: "Please provide a valid 10-digit mobile number starting with 6, 7, 8, or 9." });
-    const existing = visitorLogStore.findToday(numStr);
-    if (existing) return res.json({ status_code: 200, data: { visitor_id: existing.visitor_id, already_registered: true, file_path: existing.file_path } });
-    if (pendingRegistrations.has(numStr)) return res.json({ status_code: 200, data: { visitor_id: pendingRegistrations.get(numStr) } });
-    const newVisitorId = Math.floor(Math.random() * 9000) + 1000;
-    pendingRegistrations.set(numStr, newVisitorId);
-    setTimeout(() => pendingRegistrations.delete(numStr), process.env.NODE_ENV === "test" ? 10 : 30000);
-    res.json({ status_code: 200, data: { visitor_id: newVisitorId } });
-  };
-
-  const handleLog = async (req, res) => {
-    const { visitor_id, mobile_number, name, visitor_image, member_details } = req.body;
-    const numStr = String(mobile_number);
-    const existing = visitorLogStore.findToday(numStr);
-    if (existing) return res.json({ success: true, data: { visitor_log_id: existing.visitor_log_id, already_logged: true } });
-    const visitor_log_id = Math.floor(Math.random() * 90000) + 10000;
-    await visitorLogStore.addEntry({ visitor_id, visitor_log_id, mobile: numStr, name, file_path: visitor_image, member_id: member_details?.[0]?.member_ids });
-    pendingRegistrations.delete(numStr);
-    res.json({ success: true, data: { visitor_log_id } });
-  };
-
-  const handleFcm = (req, res) => {
-    const { name } = req.body;
-    let message = "Member has been notified. Please wait for approval.";
-    if (name.toLowerCase().includes("vip")) message = "Visitor is always_allowed";
-    if (name.toLowerCase().includes("auto")) message = "Member has set auto approval";
-    res.json({ success: true, message });
-  };
+  // Protect all visitor routes below
+  apiRouter.use("/visitor", authenticateToken);
 
   apiRouter.post("/visitor/uploadFile", upload.single("file"), (req, res) => {
     if (!req.file) return res.status(400).json({ success: false, message: "No file" });
@@ -128,24 +126,7 @@ async function createApp(options = {}) {
 
   app.use("/api", apiRouter);
 
-  // --- Visitor Management Endpoints (Original) ---
-
-  // Step 1: Upload photo
-  app.post("/visitor/uploadFile", upload.single("file"), (req, res) => {
-    if (!req.file) return res.status(400).json({ success: false, message: "No file" });
-    res.json({ success: true, data: { file_path: `/uploads/${req.file.filename}` } });
-  });
-
-  // Step 2: Add Visitor entry
-  app.post("/visitor/entry", handleEntry);
-
-  // Step 3: Create Visitor Log
-  app.post("/visitor/log", handleLog);
-
-  // Step 4: Send FCM Notification
-  app.post("/visitor/sendFcmNotification", handleFcm);
-
-
+  // --- Assistant / AI Endpoints ---
   app.post("/chat", async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message : "";
     const sessionId = typeof req.body?.sessionId === "string" ? req.body.sessionId : "default";
@@ -250,7 +231,26 @@ function createVoiceWss(options = {}) {
   const sessionStore = options.sessionStore;
   const filterUrl = process.env.FILTER_WS_URL || "ws://localhost:5001";
 
-  wss.on("connection", (ws) => {
+  wss.on("connection", (ws, req) => {
+    // Authenticate WebSocket connection
+    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    const token = url.searchParams.get("token");
+
+    if (!token) {
+      console.warn("WS Connection attempt without token");
+      ws.close(1008, "Authentication required");
+      return;
+    }
+
+    try {
+      jwt.verify(token, JWT_SECRET);
+      console.log("WS Authenticated successfully");
+    } catch (err) {
+      console.warn("WS Authentication failed:", err.message);
+      ws.close(1008, "Invalid token");
+      return;
+    }
+
     let currentSessionId = "default-voice";
     let isPrimaryActive = true; 
     let filterWs = null;
