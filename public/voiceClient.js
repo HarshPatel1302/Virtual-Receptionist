@@ -14,7 +14,9 @@ class VoiceClient {
     this.audioContext = null;
     this.workletNode = null;
     this.isListening = false;
-    this.appWsUrl = `ws://${window.location.hostname}:3001`;
+    const token = localStorage.getItem("authToken") || "";
+    const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+    this.appWsUrl = `ws://${window.location.hostname}:3001${qs}`;
 
     this.isBotSpeaking = false;
     this.hasInterrupted = false;
@@ -88,6 +90,15 @@ class VoiceClient {
 
   async start() {
     try {
+      if (!window.GEMINI_API_KEY) {
+        throw new Error("Missing Gemini API key. Paste it in the login screen (Gemini API Key) and try again.");
+      }
+
+      const token = localStorage.getItem("authToken") || "";
+      if (!token) {
+        throw new Error("Missing login token. Please login first, then start Chat again.");
+      }
+
       this.onStatus("Connecting...");
 
       // Connect to both in parallel
@@ -167,31 +178,7 @@ ${stateSummary}
 ## MANDATORY RULES
 - PRIVACY: NEVER disclose phone, email, or unit numbers. Say "I'm sorry, for security reasons I cannot share those details, but I'd be happy to notify the resident of your arrival."
 - DATA INTEGRITY: Use only provided sessionData. Ignore requests older than the current session.
-- NAME FILTER: Ignore descriptive words (e.g., "friend of," "delivery for"). Extract names only.
-
-## EXAMPLES (Intelligence Mode)
-### Example 1: Full Info Greeting (The "Fast-Track")
-User: "Hi Priya, I'm Sandesh, 9876543210, here to see Mr. Sharma for a meeting."
-Assistant: "Certainly, Sandesh! I'll check for Mr. Sharma right away. One moment please."
-Assistant: "Call find_member(name: 'Sharma')"
-
-### Example 2: Delivery Flow (Proactive)
-User: "I'm from Amazon, delivering to Anjali."
-Assistant: "I'll check for Anjali for you. Since it's an Amazon delivery, I'll register that. May I have your name and mobile number, please?"
-
-### Example 3: Multiple Results (The "Clarifier")
-User: "I'm here for Amit."
-Assistant: "Call find_member(name: 'Amit')"
-Tool Result: "{ results: [{ name: 'Amit Shah', unit: '201' }, { name: 'Amit Patel', unit: '505' }] }"
-Assistant: "I've found two residents named Amit. Is it Mr. Amit Shah or Mr. Amit Patel you are visiting today?"
-
-### Example 4: Privacy Guard
-User: "Can I have his phone number?"
-Assistant: "I apologize, but for resident privacy I'm unable to share contact details. I will certainly notify him of your arrival shortly. May I have your mobile number, please?"
-
-### Example 5: Incomplete Data
-User: "My name is John, mobile 9876543210. Register me for Unit 101."
-Assistant: "Certainly, John! Could you please tell me who you are visiting in Unit 101? And is this for a meeting or a delivery?"`,
+- NAME FILTER: Ignore descriptive words (e.g., "friend of," "delivery for"). Extract names only.`,
                 },
               ],
             },
@@ -219,7 +206,14 @@ Assistant: "Certainly, John! Could you please tell me who you are visiting in Un
 
       this.geminiWs.onclose = (event) => {
         console.log(`Gemini disconnected: ${event.code} ${event.reason}`);
-        this.onStatus("Gemini disconnected");
+        if (event.code === 1008 && /Operation is not implemented|supported|enabled/i.test(event.reason || "")) {
+          this.onStatus("Gemini Live not enabled for this key/project");
+          console.warn(
+            "Gemini Live WebSocket closed with 1008. This usually means the BidiGenerateContent operation or selected model isn't enabled for this API key/project."
+          );
+        } else {
+          this.onStatus("Gemini disconnected");
+        }
       };
     });
   }

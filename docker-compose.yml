@@ -16,11 +16,15 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - WS_PORT=3001
+      - HOST=0.0.0.0
+      - WS_HOST=0.0.0.0
       - FILTER_WS_URL=ws://audio-filter:5001
       - REDIS_URL=redis://redis:6379
     volumes:
       - ./public:/usr/src/app/public
       - ./member_details.json:/usr/src/app/member_details.json
+      - ./server.js:/usr/src/app/server.js
+      - ./serverApp.js:/usr/src/app/serverApp.js
     depends_on:
       - audio-filter
       - redis

@@ -1,27 +1,23 @@
-# Local Testing Guide (Audio Enhancement Branch)
+# API Configuration Guide
 
-This document explains the current local-first configuration for the `enhance-audio-processing` branch. To ensure a safe testing environment for audio improvements, the project has been modified to handle all API requests locally.
+This project supports production Auth + Visitor APIs (recommended) and an optional local-first mode for safe testing.
 
-## Current Local Configuration
-- **Auth Base URL:** `http://localhost:3000/api`
-- **Visitor API Base URL:** `http://localhost:3000/api`
-- **Mock Login:** Any username/password will work (returns `mock-token-123456789`).
-- **Data Storage:** Visitor logs are saved locally to `visitor_logs.json`.
-- **Photo Uploads:** Images are saved to `public/uploads/`.
+## Production Configuration (Default UI Values)
+- **Auth Base URL:** `https://societybackend.cubeone.in/api`
+- **Visitor API Base URL:** `https://stggateapi.cubeone.in/api`
+- **Login token field:** `data.access_token` (used as `Authorization: Bearer <token>` for all Visitor API calls)
 
 ---
 
-## How to Revert to Production
-Once audio testing is complete and you are ready to merge into `master`, follow these steps to restore the production connection:
+## Local-First Testing (Optional)
+If you want to test without hitting production, set the base URLs back to local and enable mock login:
 
-### 1. Update Frontend URLs (`public/index.html`)
-Change the default values and placeholders back to the production endpoints:
-- **Auth Base URL:** `https://societybackend.cubeone.in/api`
-- **Visitor API Base URL:** `https://stggateapi.cubeone.in/api`
+### 1. Frontend base URLs (`public/index.html`)
+- **Auth Base URL:** `http://localhost:3000/api`
+- **Visitor API Base URL:** `http://localhost:3000/api`
 
-### 2. Clean Up Backend Routes (`serverApp.js`)
-Remove the mock `/api/login` and the `apiRouter` logic from `serverApp.js`. 
-Ensure that the visitor endpoints are only mounted to their original non-prefixed paths if the production API expects them that way.
+### 2. Mock login
+- Set `MOCK_LOGIN=true` (or run with `NODE_ENV=test`) to allow any username/password against the local `/api/login`.
 
 ### 3. Clear Local Storage
 In your browser console, run:
@@ -34,8 +30,5 @@ This forces the UI to pick up the new default production URLs.
 
 ---
 
-## Why this was done
-To enhance audio processing, we need to perform many "dummy" registrations and voice tests. Using the local environment prevents:
-1.  **Polluting Production Data:** No fake visitor logs are sent to the live society database.
-2.  **API Rate Limiting:** We can test the login and registration flow as many times as needed without hitting production limits.
-3.  **Network Latency:** Local API calls are near-instant, allowing for faster debugging of the audio-to-tool-execution loop.
+## Notes
+- Visitor logs and uploads are persisted locally only in local-first mode (`visitor_logs.json`, `public/uploads/`).

@@ -14,13 +14,23 @@ class SessionStore {
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
     }, 5 * 60 * 1000); // Every 5 minutes
+    // Don't keep the process alive just for cleanup.
+    this.cleanupInterval.unref?.();
   }
 
   async connect() {
+    if (process.env.DISABLE_REDIS === "true" || process.env.NODE_ENV === "test") {
+      this.isConnected = false;
+      return;
+    }
+
     try {
       this.client = createClient({ 
         url: this.redisUrl,
-        socket: { reconnectStrategy: false }
+        socket: {
+          reconnectStrategy: false,
+          connectTimeout: Number(process.env.REDIS_CONNECT_TIMEOUT_MS) || 500,
+        }
       });
       this.client.on("error", (err) => console.error("Redis Client Error", err.message));
       await this.client.connect();
@@ -37,7 +47,10 @@ class SessionStore {
       const data = await this.client.get(`session:${sessionId}`);
       if (data) {
         await this.client.expire(`session:${sessionId}`, this.ttl);
-        return JSON.parse(data);
+        const parsed = JSON.parse(data);
+        parsed.lastUsed = Date.now();
+        this.localStore[sessionId] = parsed;
+        return parsed;
       }
     }
     
@@ -98,8 +111,13 @@ class SessionStore {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
     }
-    if (this.client) {
-      await this.client.quit();
+    if (this.client && this.isConnected) {
+      try {
+        await this.client.quit();
+      } catch (err) {
+        // Redis client may already be closed if connect() failed.
+        console.warn("SessionStore: Redis quit skipped:", err?.message || err);
+      }
     }
   }
 
