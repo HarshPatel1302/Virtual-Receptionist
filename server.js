@@ -8,8 +8,9 @@ async function startServer() {
 
     if (require.main === module) {
       const PORT = Number(process.env.PORT) || 3000;
-      app.listen(PORT, () => {
-        console.log(`Server listening on port ${PORT}`);
+      const HOST = process.env.HOST || "127.0.0.1";
+      app.listen(PORT, HOST, () => {
+        console.log(`Server listening on http://${HOST}:${PORT}`);
       });
 
       createVoiceWss({ sessionStore });

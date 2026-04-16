@@ -6,7 +6,8 @@ function getFirstRouteHandler(app, method, path) {
     if (!layer?.route) continue;
     if (layer.route.path !== path) continue;
     if (!layer.route.methods?.[method]) continue;
-    const routeLayer = layer.route.stack?.[0];
+    const routeStack = layer.route.stack || [];
+    const routeLayer = routeStack[routeStack.length - 1];
     if (routeLayer?.handle) return routeLayer.handle;
   }
   throw new Error(`Route not found: ${method.toUpperCase()} ${path}`);
@@ -14,7 +15,7 @@ function getFirstRouteHandler(app, method, path) {
 
 function callHandler(handler, { body = {}, query = {}, params = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const req = { body, query, params };
+    const req = { body, query, params, headers: {} };
     const res = {
       statusCode: 200,
       status(code) {
@@ -64,7 +65,7 @@ describe("behavior: chat + tools", () => {
     const res = await callHandler(handler, { body: { message: "", sessionId: "s1" } });
     expect(res.status).toBe(200);
     expect(res.body.reply).toContain("Hello! 👋");
-    sessionStore.close();
+    await sessionStore.close();
   });
 
   test("Given short message, when /chat is called, then min length message is returned", async () => {
@@ -72,7 +73,7 @@ describe("behavior: chat + tools", () => {
     const handler = getFirstRouteHandler(app, "post", "/chat");
     const res = await callHandler(handler, { body: { message: "ka", sessionId: "s1" } });
     expect(res.body.reply).toBe("Please enter at least 3 characters.");
-    sessionStore.close();
+    await sessionStore.close();
   });
 
   test("Given tools endpoint, when /tools is called, then tools list is returned", async () => {
@@ -82,7 +83,7 @@ describe("behavior: chat + tools", () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.tools)).toBe(true);
     expect(res.body.tools[0]).toHaveProperty("name", "find_member");
-    sessionStore.close();
+    await sessionStore.close();
   });
 
   test("Given find_member tool, when /tool-execute runs, then success true returned", async () => {
@@ -94,7 +95,6 @@ describe("behavior: chat + tools", () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.message).toContain("Kavita");
-    sessionStore.close();
+    await sessionStore.close();
   });
 });
-

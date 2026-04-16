@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -187,12 +188,15 @@
       .auth-row {
         grid-template-columns: 1fr;
       }
+
       .auth-actions {
         justify-content: stretch;
       }
+
       .auth-btn {
         width: 100%;
       }
+
       .auth-meta {
         flex-direction: column;
       }
@@ -245,9 +249,46 @@
       display: flex;
     }
 
-    .row { display: flex; margin: 10px 0; width: 100%; }
-    .row.user { justify-content: flex-end; }
-    .row.bot { justify-content: flex-start; }
+    .row {
+      display: flex;
+      margin: 10px 0;
+      width: 100%;
+    }
+
+    .row.user {
+      justify-content: flex-end;
+    }
+
+    .row.bot {
+      justify-content: flex-start;
+    }
+
+    .reset-btn {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #ef4444;
+      color: white;
+      border: 1px solid #ef4444;
+      padding: 10px 20px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: none;
+      transition: all 0.2s ease;
+      z-index: 1000;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      box-shadow: 0 4px 15px rgba(239, 68, 68, 0.3);
+    }
+
+    .reset-btn:hover {
+      background: #475569;
+      color: #f1f5f9;
+      border-color: #64748b;
+    }
 
     .bubble {
       max-width: 85%;
@@ -255,131 +296,172 @@
       border-radius: 20px;
       font-size: 15px;
       line-height: 1.5;
-      box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
       word-wrap: break-word;
     }
 
-    .bubble.user { background: #3b82f6; color: white; border-bottom-right-radius: 4px; }
-    .bubble.bot { background: #334155; color: #f1f5f9; border-bottom-left-radius: 4px; border: 1px solid #475569; }
+    .bubble.user {
+      background: #3b82f6;
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
 
-    pre { margin: 0; white-space: pre-wrap; font-family: monospace; font-size: 13px; color: #38bdf8; }
+    .bubble.bot {
+      background: #334155;
+      color: #f1f5f9;
+      border-bottom-left-radius: 4px;
+      border: 1px solid #475569;
+    }
+
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      font-family: monospace;
+      font-size: 13px;
+      color: #38bdf8;
+    }
 
     #camera-container {
       position: fixed;
-      top: 50%; left: 50%; transform: translate(-50%, -50%);
-      z-index: 100; background: #000; border-radius: 20px; border: 2px solid #3b82f6;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 100;
+      background: #000;
+      border-radius: 20px;
+      border: 2px solid #3b82f6;
     }
 
-    .pulse { animation: pulse-ring 2s infinite; }
+    .pulse {
+      animation: pulse-ring 2s infinite;
+    }
+
     @keyframes pulse-ring {
-      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.7); }
-      70% { transform: scale(1.03); box-shadow: 0 0 0 15px rgba(37, 99, 235, 0); }
-      100% { transform: scale(1); }
+      0% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.7);
+      }
+
+      70% {
+        transform: scale(1.03);
+        box-shadow: 0 0 0 15px rgba(37, 99, 235, 0);
+      }
+
+      100% {
+        transform: scale(1);
+      }
     }
   </style>
-	</head>
-	<body>
-	  <div class="app">
-      <section id="auth-screen" class="screen active">
-        <div class="auth-page">
-          <h1 class="auth-title">Virtual Assistant</h1>
-          <p class="auth-subtitle">
-            Please login first. After login, continue to the dashboard to start the voice/chat flow.
-          </p>
-          <div id="auth-panel" class="auth-panel">
-            <div class="auth-row">
-              <div class="auth-field">
-                <label for="auth-base-url">Auth Base URL</label>
-                <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api" autocomplete="url" />
-              </div>
-              <div class="auth-field">
-                <label for="visitor-base-url">Visitor API Base URL</label>
-                <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api" autocomplete="url" />
-              </div>
-              <div class="auth-field">
-                <label for="auth-username">Username</label>
-                <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
-              </div>
-              <div class="auth-field">
-                <label for="auth-password">Password</label>
-                <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" />
-              </div>
-              <div class="auth-actions">
-                <button id="auth-login" class="auth-btn primary" type="button">Login</button>
-              </div>
-              <div class="auth-actions">
-                <button id="auth-logout" class="auth-btn danger" type="button">Logout</button>
-              </div>
+</head>
+
+<body>
+  <div class="app">
+    <section id="auth-screen" class="screen active">
+      <div class="auth-page">
+        <h1 class="auth-title">Virtual Assistant</h1>
+        <p class="auth-subtitle">
+          Please login first. After login, continue to the dashboard to start the voice/chat flow.
+        </p>
+        <div id="auth-panel" class="auth-panel">
+          <div class="auth-row">
+            <div class="auth-field">
+              <label for="auth-base-url">Auth Base URL</label>
+              <input id="auth-base-url" type="text" placeholder="https://societybackend.cubeone.in/api"
+                autocomplete="url" />
             </div>
-            <div class="auth-row secondary">
-              <div class="auth-field">
-                <label for="gemini-key">Gemini API Key (Voice)</label>
-                <input id="gemini-key" type="password" placeholder="Paste key for voice mode" autocomplete="off" />
-              </div>
-              <div class="auth-actions">
-                <button id="gemini-key-save" class="auth-btn" type="button">Save Key</button>
-              </div>
-              <div class="auth-actions">
-                <button id="gemini-key-clear" class="auth-btn danger" type="button">Clear Key</button>
-              </div>
+            <div class="auth-field">
+              <label for="visitor-base-url">Visitor API Base URL</label>
+              <input id="visitor-base-url" type="text" placeholder="https://stggateapi.cubeone.in/api"
+                autocomplete="url" />
             </div>
-            <div class="auth-meta">
-              <div><strong>Status:</strong> <span id="auth-status">Not logged in</span></div>
-              <div><strong>Token:</strong> <span id="auth-token">—</span></div>
+            <div class="auth-field">
+              <label for="auth-username">Username</label>
+              <input id="auth-username" type="text" placeholder="Enter username" autocomplete="username" />
+            </div>
+            <div class="auth-field">
+              <label for="auth-password">Password</label>
+              <input id="auth-password" type="password" placeholder="Enter password" autocomplete="current-password" />
+            </div>
+            <div class="auth-actions">
+              <button id="auth-login" class="auth-btn primary" type="button">Login</button>
+            </div>
+            <div class="auth-actions">
+              <button id="auth-logout" class="auth-btn danger" type="button">Logout</button>
             </div>
           </div>
-          <div class="auth-actions" style="width: min(920px, calc(100% - 40px));">
-            <button id="auth-continue" class="auth-btn primary" type="button">Continue to Dashboard</button>
+          <div class="auth-row secondary">
+            <div class="auth-field">
+              <label for="gemini-key">Gemini API Key (Voice)</label>
+              <input id="gemini-key" type="password" placeholder="Paste key for voice mode" autocomplete="off" />
+            </div>
+            <div class="auth-actions">
+              <button id="gemini-key-save" class="auth-btn" type="button">Save Key</button>
+            </div>
+            <div class="auth-actions">
+              <button id="gemini-key-clear" class="auth-btn danger" type="button">Clear Key</button>
+            </div>
+          </div>
+          <div class="auth-meta">
+            <div><strong>Status:</strong> <span id="auth-status">Not logged in</span></div>
+            <div><strong>Token:</strong> <span id="auth-token">—</span></div>
           </div>
         </div>
-      </section>
-
-      <section id="dashboard-screen" class="screen">
-        <div id="action-layer" class="action-container pulse">
-          <button id="main-btn" onclick="toggleAction()">Chat</button>
-          <div id="status" class="status-text">TAP TO START</div>
+        <div class="auth-actions" style="width: min(920px, calc(100% - 40px));">
+          <button id="auth-continue" class="auth-btn primary" type="button">Continue to Dashboard</button>
         </div>
+      </div>
+    </section>
 
-        <div id="camera-container" style="display:none;">
-          <video id="video" width="400" height="300" autoplay></video>
-          <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
-        </div>
+    <section id="dashboard-screen" class="screen">
+      <div id="action-layer" class="action-container pulse">
+        <canvas id="audio-visualizer"
+          style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;"></canvas>
+        <button id="main-btn" onclick="toggleAction()">Chat</button>
+        <button id="reset-filter-btn" class="reset-btn" onclick="voiceClient?.resetFilter()">Reset Filter</button>
+        <div id="status" class="status-text">TAP TO START</div>
+      </div>
 
-        <main id="chat" class="chat"></main>
-      </section>
-	  </div>
+      <div id="camera-container" style="display:none;">
+        <video id="video" width="400" height="300" autoplay></video>
+        <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
+      </div>
 
-	  <script src="voiceClient.js"></script>
-	  <script>
-	    const chatEl = document.getElementById("chat");
-	    const statusEl = document.getElementById("status");
-	    const mainBtn = document.getElementById("main-btn");
-	    const actionLayer = document.getElementById("action-layer");
-      const authScreen = document.getElementById("auth-screen");
-      const dashboardScreen = document.getElementById("dashboard-screen");
-      const continueBtn = document.getElementById("auth-continue");
+      <main id="chat" class="chat"></main>
+    </section>
+  </div>
 
-	    let voiceClient = null;
-	    let isActive = false;
+  <script src="https://cdn.jsdelivr.net/npm/opusscript@0.1.1/index.min.js"></script>
+  <script src="voiceClient.js"></script>
+  <script>
+    const chatEl = document.getElementById("chat");
+    const statusEl = document.getElementById("status");
+    const mainBtn = document.getElementById("main-btn");
+    const actionLayer = document.getElementById("action-layer");
+    const authScreen = document.getElementById("auth-screen");
+    const dashboardScreen = document.getElementById("dashboard-screen");
+    const continueBtn = document.getElementById("auth-continue");
 
-      function setScreen(name) {
-        const isAuth = name === "auth";
-        if (authScreen) authScreen.classList.toggle("active", isAuth);
-        if (dashboardScreen) dashboardScreen.classList.toggle("active", !isAuth);
+    let voiceClient = null;
+    let isActive = false;
 
-        if (isAuth && isActive) {
-          stopFlow();
-        }
+    function setScreen(name) {
+      const isAuth = name === "auth";
+      if (authScreen) authScreen.classList.toggle("active", isAuth);
+      if (dashboardScreen) dashboardScreen.classList.toggle("active", !isAuth);
+
+      if (isAuth && isActive) {
+        stopFlow();
       }
-	    function getAuthConfig() {
-	      return {
-	        baseUrl: localStorage.getItem("authBaseUrl") || "",
-	        visitorBaseUrl: localStorage.getItem("visitorBaseUrl") || "",
-	        token: localStorage.getItem("authToken") || "",
-	        headerName: localStorage.getItem("authHeaderName") || "Authorization",
-	        headerPrefix: localStorage.getItem("authHeaderPrefix") || "Bearer",
-	      };
-	    }
+    }
+    function getAuthConfig() {
+      return {
+        baseUrl: localStorage.getItem("authBaseUrl") || "",
+        visitorBaseUrl: localStorage.getItem("visitorBaseUrl") || "",
+        token: localStorage.getItem("authToken") || "",
+        headerName: localStorage.getItem("authHeaderName") || "Authorization",
+        headerPrefix: localStorage.getItem("authHeaderPrefix") || "Bearer",
+      };
+    }
 
     function authHeaders() {
       const cfg = getAuthConfig();
@@ -395,43 +477,43 @@
       return `${t.slice(0, 6)}…${t.slice(-4)}`;
     }
 
-	    function updateAuthUi() {
-	      const cfg = getAuthConfig();
-	      const statusEl = document.getElementById("auth-status");
-	      const tokenEl = document.getElementById("auth-token");
-	      if (!statusEl || !tokenEl) return;
+    function updateAuthUi() {
+      const cfg = getAuthConfig();
+      const statusEl = document.getElementById("auth-status");
+      const tokenEl = document.getElementById("auth-token");
+      if (!statusEl || !tokenEl) return;
 
-	      statusEl.textContent = cfg.token ? "Logged in" : "Not logged in";
-	      tokenEl.textContent = cfg.token ? maskToken(cfg.token) : "—";
-        if (continueBtn) continueBtn.disabled = !cfg.token;
-	    }
+      statusEl.textContent = cfg.token ? "Logged in" : "Not logged in";
+      tokenEl.textContent = cfg.token ? maskToken(cfg.token) : "—";
+      if (continueBtn) continueBtn.disabled = !cfg.token;
+    }
 
-	    async function handleLoginClick() {
-	      const baseUrlInput = document.getElementById("auth-base-url");
-	      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
-	      const usernameInput = document.getElementById("auth-username");
-	      const passwordInput = document.getElementById("auth-password");
-	      const loginBtn = document.getElementById("auth-login");
+    async function handleLoginClick() {
+      const baseUrlInput = document.getElementById("auth-base-url");
+      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
+      const usernameInput = document.getElementById("auth-username");
+      const passwordInput = document.getElementById("auth-password");
+      const loginBtn = document.getElementById("auth-login");
 
-	      const baseUrl = String(baseUrlInput?.value || "").trim();
-	      const visitorBaseUrl = String(visitorBaseUrlInput?.value || "").trim();
-	      const username = String(usernameInput?.value || "").trim();
-	      const password = String(passwordInput?.value || "");
+      const baseUrl = String(baseUrlInput?.value || "").trim();
+      const visitorBaseUrl = String(visitorBaseUrlInput?.value || "").trim();
+      const username = String(usernameInput?.value || "").trim();
+      const password = String(passwordInput?.value || "");
 
-	      if (!baseUrl) return alert("Please enter Auth Base URL.");
-	      if (visitorBaseUrl) localStorage.setItem("visitorBaseUrl", visitorBaseUrl);
-	      if (!username) return alert("Please enter username.");
-	      if (!password) return alert("Please enter password.");
+      if (!baseUrl) return alert("Please enter Auth Base URL.");
+      if (visitorBaseUrl) localStorage.setItem("visitorBaseUrl", visitorBaseUrl);
+      if (!username) return alert("Please enter username.");
+      if (!password) return alert("Please enter password.");
 
       try {
         if (loginBtn) loginBtn.disabled = true;
         Auth.setBaseUrl(baseUrl);
-	        Auth.setHeader("Authorization", "Bearer");
-	        await Auth.login(username, password);
-	        updateAuthUi();
-	        alert("Login successful.");
-          setScreen("dashboard");
-	      } catch (err) {
+        Auth.setHeader("Authorization", "Bearer");
+        await Auth.login(username, password);
+        updateAuthUi();
+        alert("Login successful.");
+        setScreen("dashboard");
+      } catch (err) {
         console.error(err);
         updateAuthUi();
         alert(err?.message || "Login failed.");
@@ -440,36 +522,35 @@
       }
     }
 
-	    function handleLogoutClick() {
-	      Auth.clear();
-	      updateAuthUi();
-	      alert("Logged out.");
-        setScreen("auth");
-	    }
+    function handleLogoutClick() {
+      Auth.clear();
+      updateAuthUi();
+      alert("Logged out.");
+      setScreen("auth");
+    }
 
-	    function initAuthUi() {
-	      const baseUrlInput = document.getElementById("auth-base-url");
-	      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
-	      const usernameInput = document.getElementById("auth-username");
-	      const passwordInput = document.getElementById("auth-password");
-	      const loginBtn = document.getElementById("auth-login");
-	      const logoutBtn = document.getElementById("auth-logout");
-	      const geminiKeyInput = document.getElementById("gemini-key");
+    function initAuthUi() {
+      const baseUrlInput = document.getElementById("auth-base-url");
+      const visitorBaseUrlInput = document.getElementById("visitor-base-url");
+      const usernameInput = document.getElementById("auth-username");
+      const passwordInput = document.getElementById("auth-password");
+      const loginBtn = document.getElementById("auth-login");
+      const logoutBtn = document.getElementById("auth-logout");
+      const geminiKeyInput = document.getElementById("gemini-key");
       const geminiSaveBtn = document.getElementById("gemini-key-save");
       const geminiClearBtn = document.getElementById("gemini-key-clear");
 
-	      const cfg = getAuthConfig();
-	      if (baseUrlInput) baseUrlInput.value = cfg.baseUrl || "https://societybackend.cubeone.in/api";
-	      if (visitorBaseUrlInput) visitorBaseUrlInput.value = cfg.visitorBaseUrl || "https://stggateapi.cubeone.in/api";
+      const cfg = getAuthConfig();
+      if (baseUrlInput) baseUrlInput.value = cfg.baseUrl || "https://societybackend.cubeone.in/api";
+      if (visitorBaseUrlInput) visitorBaseUrlInput.value = cfg.visitorBaseUrl || "https://stggateapi.cubeone.in/api";
+      if (loginBtn) loginBtn.addEventListener("click", handleLoginClick);
+      if (logoutBtn) logoutBtn.addEventListener("click", handleLogoutClick);
 
-	      if (loginBtn) loginBtn.addEventListener("click", handleLoginClick);
-	      if (logoutBtn) logoutBtn.addEventListener("click", handleLogoutClick);
-
-	      if (visitorBaseUrlInput) {
-	        visitorBaseUrlInput.addEventListener("change", () => {
-	          localStorage.setItem("visitorBaseUrl", String(visitorBaseUrlInput.value || "").trim());
-	        });
-	      }
+      if (visitorBaseUrlInput) {
+        visitorBaseUrlInput.addEventListener("change", () => {
+          localStorage.setItem("visitorBaseUrl", String(visitorBaseUrlInput.value || "").trim());
+        });
+      }
 
       if (geminiKeyInput) {
         geminiKeyInput.value = localStorage.getItem("geminiApiKey") || "";
@@ -498,29 +579,29 @@
       if (usernameInput) usernameInput.addEventListener("keydown", submitOnEnter);
       if (passwordInput) passwordInput.addEventListener("keydown", submitOnEnter);
 
-	      updateAuthUi();
-        setScreen("auth");
+      updateAuthUi();
+      setScreen("auth");
 
-        if (continueBtn) {
-          continueBtn.addEventListener("click", () => {
-            const cfg2 = getAuthConfig();
-            if (!cfg2.token) return alert("Please login first.");
-            setScreen("dashboard");
-          });
-        }
-	    }
+      if (continueBtn) {
+        continueBtn.addEventListener("click", () => {
+          const cfg2 = getAuthConfig();
+          if (!cfg2.token) return alert("Please login first.");
+          setScreen("dashboard");
+        });
+      }
+    }
 
-	    function resolveAuthUrl(pathname) {
-	      const cfg = getAuthConfig();
-	      if (!cfg.baseUrl) return pathname;
-	      return new URL(String(pathname).replace(/^\//, ""), cfg.baseUrl.replace(/\/+$/, "") + "/").toString();
-	    }
+    function resolveAuthUrl(pathname) {
+      const cfg = getAuthConfig();
+      if (!cfg.baseUrl) return pathname;
+      return new URL(String(pathname).replace(/^\//, ""), cfg.baseUrl.replace(/\/+$/, "") + "/").toString();
+    }
 
-	    function resolveVisitorUrl(pathname) {
-	      const cfg = getAuthConfig();
-	      if (!cfg.visitorBaseUrl) return pathname;
-	      return new URL(String(pathname).replace(/^\//, ""), cfg.visitorBaseUrl.replace(/\/+$/, "") + "/").toString();
-	    }
+    function resolveVisitorUrl(pathname) {
+      const cfg = getAuthConfig();
+      if (!cfg.visitorBaseUrl) return pathname;
+      return new URL(String(pathname).replace(/^\//, ""), cfg.visitorBaseUrl.replace(/\/+$/, "") + "/").toString();
+    }
 
     async function loginAndStoreToken({ username, password }) {
       const url = resolveAuthUrl("/login");
@@ -542,14 +623,7 @@
         throw new Error(`Login failed (${res.status}). Response: ${raw.slice(0, 500)}`);
       }
 
-      const token =
-        json?.token ??
-        json?.access_token ??
-        json?.data?.token ??
-        json?.data?.access_token ??
-        json?.result?.token ??
-        json?.result?.access_token ??
-        null;
+      const token = json?.data?.access_token ?? null;
 
       if (!token) {
         throw new Error(`Login succeeded but token field not found. Response: ${raw.slice(0, 800)}`);
@@ -583,7 +657,7 @@
         return await loginAndStoreToken({ username, password });
       },
     };
-    
+
     // Track current speech bubbles to merge fragments
     let currentBubbles = { user: null, bot: null };
 
@@ -596,7 +670,7 @@
       let w = "Good morning";
       if (h >= 12 && h < 17) w = "Good afternoon";
       else if (h >= 17 || h < 5) w = "Good evening";
-      return `${w}, welcome to Greenscape Security. Please tell me your name and who you are here to visit.`;
+      return `${w}, welcome to Cyber One. Could you please tell me how i can help you today.`;
     }
 
     function playTone(freq, type, duration) {
@@ -633,12 +707,12 @@
           (s) => { statusEl.textContent = s.toUpperCase(); },
           (tn, res) => {
             if (tn === "register_visitor" && res.success) {
-               sounds.success();
-               handleVisitorRegistration(res);
+              sounds.success();
+              handleVisitorRegistration(res);
             }
             else if (tn === "find_member" && res.success) {
-               sounds.verified();
-               addBubble(JSON.stringify({request:"find_member", response:res.data||res}), "bot");
+              sounds.verified();
+              addBubble(JSON.stringify({ request: "find_member", response: res.data || res }), "bot");
             }
           },
           () => {
@@ -646,29 +720,36 @@
             clearPlayback();
           },
           (vol) => {
-            // Aura animation: scale the button based on volume
-            const scale = 1 + (vol * 5); // Amplify for effect
-            const brightness = 100 + (vol * 1000);
+            // Aura animation: draw on the canvas
+            drawVisualizer(vol);
+
+            // Still keep the button scaling for extra feedback
+            const scale = 1 + (vol * 4);
             mainBtn.style.transform = `scale(${scale})`;
-            mainBtn.style.boxShadow = `0 0 ${20 + vol * 500}px rgba(37, 99, 235, 0.6)`;
           }
         );
         await voiceClient.start();
-        sounds.listening();
         isActive = true;
+        initVisualizer(); // Start the drawing loop
+        document.getElementById("reset-filter-btn").style.display = "block";
+        sounds.listening();
         mainBtn.textContent = "Stop";
         mainBtn.classList.add("stop");
         actionLayer.classList.add("active");
         actionLayer.classList.remove("pulse");
         chatEl.classList.add("visible");
-        
+
         // Trigger the initial greeting in audio via Gemini
-        voiceClient.sendText("Please greet me professionally as the Greenscape Security Assistant and ask for my name and who I am visiting.");
-      } catch (e) { statusEl.textContent = "ERROR CONNECTING"; }
+        voiceClient.sendText("Please greet me professionally as the Cyber One Assistant and ask for my name and who I am visiting.");
+      } catch (e) {
+        statusEl.textContent = "CONN ERROR: " + e.message.toUpperCase();
+        console.error("Start Flow Error:", e);
+      }
     }
 
     function stopFlow() {
       voiceClient?.stop(); voiceClient = null; isActive = false;
+      document.getElementById("reset-filter-btn").style.display = "none";
       mainBtn.textContent = "Chat"; mainBtn.classList.remove("stop");
       actionLayer.classList.remove("active"); actionLayer.classList.add("pulse");
       chatEl.classList.remove("visible"); chatEl.innerHTML = "";
@@ -679,7 +760,7 @@
     function addBubble(text, who, isTranscript = false) {
       if (isTranscript) {
         let bubble = currentBubbles[who];
-        
+
         if (!bubble) {
           const row = document.createElement("div");
           row.className = `row ${who}`;
@@ -687,14 +768,14 @@
           bubble.className = `bubble ${who}`;
           row.appendChild(bubble);
           chatEl.appendChild(row);
-          
+
           // Limit DOM size
           while (chatEl.children.length > 30) {
             chatEl.removeChild(chatEl.firstChild);
           }
 
           currentBubbles[who] = bubble;
-          
+
           // Clear other side's bubble when someone new starts talking
           const other = who === "user" ? "bot" : "user";
           currentBubbles[other] = null;
@@ -710,7 +791,7 @@
             bubble.textContent += text;
           }
         }
-        
+
         setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
         return;
       }
@@ -746,7 +827,63 @@
       setTimeout(() => { chatEl.scrollTop = chatEl.scrollHeight; }, 50);
     }
 
-	    async function handleVisitorRegistration(toolResult) {
+    let visualizerCtx = null;
+    let visualizerCanvas = null;
+    let currentVolume = 0;
+    let lastVolume = 0;
+
+    function initVisualizer() {
+      visualizerCanvas = document.getElementById("audio-visualizer");
+      if (!visualizerCanvas) return;
+      visualizerCtx = visualizerCanvas.getContext("2d");
+
+      // Handle resize
+      const resize = () => {
+        visualizerCanvas.width = visualizerCanvas.parentElement.clientWidth;
+        visualizerCanvas.height = visualizerCanvas.parentElement.clientHeight;
+      };
+      window.addEventListener('resize', resize);
+      resize();
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function drawVisualizer(vol) {
+      currentVolume = vol;
+    }
+
+    function renderLoop() {
+      if (!isActive) return;
+
+      const ctx = visualizerCtx;
+      const canvas = visualizerCanvas;
+      if (!ctx || !canvas) return;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Smoothing
+      lastVolume = lastVolume * 0.8 + currentVolume * 0.2;
+
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      const baseRadius = 140; // Size of the main button
+
+      // Draw multiple pulsating rings
+      for (let i = 0; i < 3; i++) {
+        const pulseFactor = lastVolume * (200 + i * 100);
+        const radius = baseRadius + pulseFactor;
+        const opacity = Math.max(0, 0.4 - (i * 0.1) - (lastVolume * 0.5));
+
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(37, 99, 235, ${opacity})`;
+        ctx.fill();
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    async function handleVisitorRegistration(toolResult) {
       // Sync to voiceClient state so it remembers after refresh
       if (voiceClient) {
         voiceClient.sessionData.visitor_name = toolResult.visitor_info.name;
@@ -754,61 +891,62 @@
         voiceClient.sessionData.member_name = toolResult.member_info.name;
       }
 
-	      const s = {
-	        visitor_name: toolResult.visitor_info.name,
-	        visitor_mobile: toolResult.visitor_info.mobile,
-	        coming_from: toolResult.visitor_info.coming_from,
-	        purpose: toolResult.visitor_info.purpose,
-	        member_details: (() => {
-	          const m = toolResult.member_info || {};
-	          return [
-	            {
-	              name: m.name,
-	              unit_id: m.unit_id,
-	              member_ids: m.member_ids,
-	              building_unit: m.building_unit || m.buildingUnit || m.unit_id || "",
-	              mobile_number: m.mobile_number || m.member_mobile_number || "",
-	            },
-	          ];
-	        })()
-	      };
-	      try {
-	        statusEl.textContent = "VERIFYING ENTRY...";
+      const s = {
+        visitor_name: toolResult.visitor_info.name,
+        visitor_mobile: toolResult.visitor_info.mobile,
+        coming_from: toolResult.visitor_info.coming_from,
+        purpose: toolResult.visitor_info.purpose,
+        member_details: (() => {
+          const m = toolResult.member_info || {};
+          return [
+            {
+              name: m.name,
+              unit_id: m.unit_id,
+              member_ids: m.member_ids,
+              building_unit: m.building_unit || m.buildingUnit || m.unit_id || "",
+              mobile_number: m.mobile_number || m.member_mobile_number || "",
+            },
+          ];
+        })()
+      };
+      try {
+        statusEl.textContent = "VERIFYING ENTRY...";
 
-	        // REQUIRED FLOW:
-	        // 1) uploadFile -> 2) entry -> 3) log -> 4) sendFcmNotification
-	        const img = await capturePhoto();
-	        statusEl.textContent = "UPLOADING PHOTO...";
-	        s.file_path = await uploadImage(img);
+        // REQUIRED FLOW:
+        // 1) uploadFile -> 2) entry -> 3) log -> 4) sendFcmNotification
+        const img = await capturePhoto();
+        statusEl.textContent = "UPLOADING PHOTO...";
+        s.file_path = await uploadImage(img);
 
-	        statusEl.textContent = "CREATING ENTRY...";
-	        const entryRes = await (await fetch(resolveVisitorUrl("/visitor/entry"), {
-	          method: "POST",
-	          headers: { "Content-Type": "application/json", ...authHeaders() },
-	          body: JSON.stringify({
-	            mobile_number: s.visitor_mobile,
-	            name: s.visitor_name,
-	            visitor_image: s.file_path,
-	          }),
-	        })).json();
+        statusEl.textContent = "CREATING ENTRY...";
+        const entryRes = await (await fetch(resolveVisitorUrl("/visitor/entry"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify({
+            mobile_number: s.visitor_mobile,
+            name: s.visitor_name,
+            visitor_image: s.file_path,
+            coming_from: s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest"),
+          }),
+        })).json();
 
-	        s.visitor_id = entryRes?.data?.visitor_id ?? entryRes?.visitor_id ?? entryRes?.data?.id ?? null;
-	        if (!s.visitor_id) throw new Error("Visitor entry failed: visitor_id missing in response.");
+        s.visitor_id = entryRes?.data?.visitor_id ?? entryRes?.visitor_id ?? entryRes?.data?.id ?? null;
+        if (!s.visitor_id) throw new Error("Visitor entry failed: visitor_id missing in response.");
 
-	        statusEl.textContent = "CREATING LOG...";
-	        const logRes = await addVisitorLog(s);
-	        s.visitor_log_id = logRes.visitor_log_id;
-	        s.visitor_check_in = logRes.in_time;
-	        s.user_id = logRes.user_id;
-	        s.purpose_category = logRes.purpose_category;
+        statusEl.textContent = "CREATING LOG...";
+        const logRes = await addVisitorLog(s);
+        s.visitor_log_id = logRes.visitor_log_id;
+        s.visitor_check_in = logRes.in_time;
+        s.user_id = logRes.user_id;
+        s.purpose_category = logRes.purpose_category;
 
-	        statusEl.textContent = "NOTIFYING MEMBER...";
-	        const fcm = await sendFCM(s);
-	        
-	        addBubble(JSON.stringify({
-	          request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
-	          response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
-	        }), "bot");
+        statusEl.textContent = "NOTIFYING MEMBER...";
+        const fcm = await sendFCM(s);
+
+        addBubble(JSON.stringify({
+          request: { name: s.visitor_name, mobile: s.visitor_mobile, purpose: s.purpose, resident: s.member_details[0].name },
+          response: { success: true, visitor_id: s.visitor_id, log_id: s.visitor_log_id, notification: fcm.message }
+        }), "bot");
 
         statusEl.textContent = "REGISTRATION COMPLETE";
         sounds.success();
@@ -816,10 +954,10 @@
         // --- FINAL CLEANUP (Session Reset) ---
         if (voiceClient) {
           console.log("Registration successful. Clearing session memory...");
-          
+
           // Clear server-side session
           fetch("/session/cleanup", {
-            method: "POST", headers: { "Content-Type": "application/json" },
+            method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
             body: JSON.stringify({ sessionId: voiceClient.sessionId })
           }).catch(err => console.warn("Cleanup failed:", err));
 
@@ -842,102 +980,102 @@
       stream.getTracks().forEach(t => t.stop());
       container.style.display = "none";
       return new Promise(res => {
-        canvas.toBlob(b => res(new File([b], "v.jpg", {type:"image/jpeg"})), "image/jpeg");
+        canvas.toBlob(b => res(new File([b], "v.jpg", { type: "image/jpeg" })), "image/jpeg");
       });
-	    }
+    }
 
-	    function formatCheckInDate(d) {
-	      const dt = d instanceof Date ? d : new Date();
-	      const pad = (n) => String(n).padStart(2, "0");
-	      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
-	    }
+    function formatCheckInDate(d) {
+      const dt = d instanceof Date ? d : new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
+    }
 
-	    const COMPANY_ID = 8196;
-	    const COMPANY_NAME = "cyberone";
+    const COMPANY_ID = 8196;
+    const COMPANY_NAME = "cyberone";
 
-	    const uploadImage = async (file) => {
-	      const fd = new FormData();
-	      fd.append("company_id", String(COMPANY_ID));
-	      fd.append("file", file);
-	      const r = await fetch(resolveVisitorUrl("/visitor/uploadFile"), { method: "POST", headers: { ...authHeaders() }, body: fd });
-	      const d = await r.json(); return d.data.file_path;
-	    };
+    const uploadImage = async (file) => {
+      const fd = new FormData();
+      fd.append("company_id", String(COMPANY_ID));
+      fd.append("file", file);
+      const r = await fetch(resolveVisitorUrl("/visitor/uploadFile"), { method: "POST", headers: { ...authHeaders() }, body: fd });
+      const d = await r.json(); return d.data.file_path;
+    };
 
-	    const addVisitor = async (s) => {
-	      const r = await fetch(resolveVisitorUrl("/visitor/entry"), {
-	        method:"POST", headers:{"Content-Type":"application/json", ...authHeaders()},
-	        body: JSON.stringify({name:s.visitor_name, mobile_number:s.visitor_mobile, visitor_image:s.file_path, coming_from:s.coming_from})
-	      });
-	      const d = await r.json(); return d.data.visitor_id;
-	    };
+    const addVisitor = async (s) => {
+      const r = await fetch(resolveVisitorUrl("/visitor/entry"), {
+        method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ name: s.visitor_name, mobile_number: s.visitor_mobile, visitor_image: s.file_path, coming_from: s.coming_from })
+      });
+      const d = await r.json(); return d.data.visitor_id;
+    };
 
-	    const addVisitorLog = async (s) => {
-	      const checkIn = formatCheckInDate(new Date());
-	      const purposeCategoryId = s.purpose === "Delivery" ? 2 : 1;
+    const addVisitorLog = async (s) => {
+      const checkIn = formatCheckInDate(new Date());
+      const purposeCategoryId = s.purpose === "Delivery" ? 2 : 1;
 
-	      const r = await fetch(resolveVisitorUrl("/visitor/log"), {
-	        method:"POST",
-	        headers:{"Content-Type":"application/json", ...authHeaders()},
-	        body: JSON.stringify({
-	          visitor_id: s.visitor_id,
-	          visitor_count: 1,
-	          visitor_check_in: checkIn,
-	          is_always_allowed: 0,
-	          company_id: COMPANY_ID,
-	          company_name: COMPANY_NAME,
-	          mobile_number: s.visitor_mobile,
-	          name: s.visitor_name,
-	          visitor_purpose_category_id: purposeCategoryId,
-	          visitor_coming_from: s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest"),
-	          member_details: s.member_details
-	        })
-	      });
+      const r = await fetch(resolveVisitorUrl("/visitor/log"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          visitor_id: s.visitor_id,
+          visitor_count: 1,
+          visitor_check_in: checkIn,
+          is_always_allowed: 0,
+          company_id: COMPANY_ID,
+          company_name: COMPANY_NAME,
+          mobile_number: s.visitor_mobile,
+          name: s.visitor_name,
+          visitor_purpose_category_id: purposeCategoryId,
+          visitor_coming_from: s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest"),
+          member_details: s.member_details
+        })
+      });
 
-	      const d = await r.json();
-	      const visitor_log_id = d?.data?.visitor_log_id ?? d?.visitor_log_id ?? d?.data?.id ?? null;
-	      if (!visitor_log_id) throw new Error("Visitor log failed: visitor_log_id missing in response.");
+      const d = await r.json();
+      const visitor_log_id = d?.data?.visitor_log_id ?? d?.visitor_log_id ?? d?.data?.id ?? null;
+      if (!visitor_log_id) throw new Error("Visitor log failed: visitor_log_id missing in response.");
 
-	      const in_time =
-	        d?.data?.in_time ??
-	        d?.data?.visitor_check_in ??
-	        d?.in_time ??
-	        checkIn;
-	      const user_id =
-	        d?.data?.user_id ??
-	        d?.user_id ??
-	        s.member_details?.[0]?.member_ids ??
-	        null;
+      const in_time =
+        d?.data?.in_time ??
+        d?.data?.visitor_check_in ??
+        d?.in_time ??
+        checkIn;
+      const user_id =
+        d?.data?.user_id ??
+        d?.user_id ??
+        s.member_details?.[0]?.member_ids ??
+        null;
 
-	      return { visitor_log_id, in_time, user_id, purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId };
-	    };
+      return { visitor_log_id, in_time, user_id, purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId };
+    };
 
-	    const sendFCM = async (s) => {
-	      const memberMobile = s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "";
-	      const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
-	      const inTime = s.visitor_check_in || formatCheckInDate(new Date());
-	      const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
-	      const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
+    const sendFCM = async (s) => {
+      const memberMobile = s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "";
+      const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
+      const inTime = s.visitor_check_in || formatCheckInDate(new Date());
+      const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
+      const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
 
-	      const r = await fetch(resolveVisitorUrl("/visitor/sendFcmNotification"), {
-	        method:"POST", headers:{"Content-Type":"application/json", ...authHeaders()},
-	        body: JSON.stringify({
-	          name: s.visitor_name,
-	          mobile: s.visitor_mobile,
-	          purpose: "1",
-	          in_time: inTime,
-	          user_id: userId,
-	          member_id: memberId,
-	          visitor_count: 1,
-	          company_id: COMPANY_ID,
-	          member_mobile_number: memberMobile,
-	          visitor_id: s.visitor_id,
-	          visitor_log_id: s.visitor_log_id,
-	          purpose_category: String(purposeCategory),
-	          self_check_in: "0"
-	        })
-	      });
-	      return await r.json();
-	    };
+      const r = await fetch(resolveVisitorUrl("/visitor/sendFcmNotification"), {
+        method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          name: s.visitor_name,
+          mobile: s.visitor_mobile,
+          purpose: "1",
+          in_time: inTime,
+          user_id: userId,
+          member_id: memberId,
+          visitor_count: 1,
+          company_id: COMPANY_ID,
+          member_mobile_number: memberMobile,
+          visitor_id: s.visitor_id,
+          visitor_log_id: s.visitor_log_id,
+          purpose_category: String(purposeCategory),
+          self_check_in: "0"
+        })
+      });
+      return await r.json();
+    };
 
     let playbackContext = null;
     let nextPlaybackTime = 0;
@@ -945,10 +1083,10 @@
 
     function clearPlayback() {
       activeSources.forEach(s => {
-        try { 
-          s.stop(); 
-        } catch(e) { 
-          console.warn("Failed to stop media recorder:", e); 
+        try {
+          s.stop();
+        } catch (e) {
+          console.warn("Failed to stop media recorder:", e);
         }
       });
       activeSources = [];
@@ -957,7 +1095,7 @@
 
     function playAudio(base64, mime) {
       if (!playbackContext) playbackContext = new AudioContext();
-      
+
       // If we are significantly behind, reset the clock
       if (playbackContext.currentTime > nextPlaybackTime) {
         nextPlaybackTime = playbackContext.currentTime;
@@ -966,24 +1104,24 @@
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      
+
       if (mime.includes("audio/pcm")) {
         const rate = parseInt(mime.match(/rate=(\d+)/)?.[1] || "24000");
         const int16 = new Int16Array(bytes.buffer);
         const float32 = new Float32Array(int16.length);
-        for(let i=0; i<int16.length; i++) float32[i] = int16[i]/32768;
-        
+        for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+
         const buffer = playbackContext.createBuffer(1, float32.length, rate);
         buffer.getChannelData(0).set(float32);
-        
+
         const source = playbackContext.createBufferSource();
         source.buffer = buffer;
         source.connect(playbackContext.destination);
-        
+
         const startTime = Math.max(playbackContext.currentTime + 0.05, nextPlaybackTime);
         source.start(startTime);
         nextPlaybackTime = startTime + buffer.duration;
-        
+
         activeSources.push(source);
         source.onended = () => {
           activeSources = activeSources.filter(s => s !== source);
@@ -998,4 +1136,5 @@
     window.onload = () => { loadTools(); initAuthUi(); };
   </script>
 </body>
+
 </html>

@@ -3,20 +3,56 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 let genAI;
 let model;
 
+const llmCache = new Map();
+const DEFAULT_TIMEOUT_MS = 2500;
+const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 500;
+
+function getCacheKey(memberData, userMessage) {
+  const id = memberData && memberData.member_ids != null ? String(memberData.member_ids) : "";
+  const msg = String(userMessage || "").trim().toLowerCase();
+  return `${id}::${msg}`;
+}
+
+function getFromCache(key) {
+  const hit = llmCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    llmCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function setCache(key, value, ttlMs) {
+  if (!value) return;
+  if (llmCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = llmCache.keys().next().value;
+    if (oldestKey) llmCache.delete(oldestKey);
+  }
+  llmCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
 function initGemini() {
   if (!process.env.GEMINI_API_KEY) return;
   if (genAI && model) return;
 
   genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
   model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
-    systemInstruction: `You are a professional Gate Security Assistant 
-        for a housing society. Use the provided member data 
-        ONLY to verify if a resident exists for the visitor. 
-        Never say "Here are the member details." 
-        Instead, say "Resident verified" or "I am confirming the resident." 
-        Never reveal phone numbers or emails to the visitor. 
-        Be concise and polite.`,
+    model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+    systemInstruction: `## IDENTITY
+You are Priya, the CyberOne Assistant—a professional and friendly virtual concierge.
+
+## RULES
+- COURTEOUS: Use polite phrases like "Certainly," "Please," and "Thank you."
+- VERIFICATION ONLY: Confirm resident existence using only the provided data.
+- PRIVACY: NEVER reveal unit numbers, phone numbers, or emails.
+- RESPONSE: Be concise but warm. Say "Certainly, the resident is verified" or "I'm sorry, I couldn't find that resident in our system."
+- NO ROBOTIC BLUNTNESS: Be helpful and human-like.`,
+    generationConfig: {
+      maxOutputTokens: 300,
+      temperature: 0.2,
+    },
   });
 }
 
@@ -25,13 +61,28 @@ async function getLLMResponse(memberData, userMessage) {
   if (!model) return null;
 
   try {
+    const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+    const cacheTtlMs = Number(process.env.GEMINI_CACHE_TTL_MS) || DEFAULT_CACHE_TTL_MS;
+    const cacheKey = getCacheKey(memberData, userMessage);
+
+    const cached = getFromCache(cacheKey);
+    if (cached) return cached;
+
     const prompt = `
       Member data: ${JSON.stringify(memberData)}
       User asked: "${userMessage}"
     `;
 
-    const result = await model.generateContent(prompt);
-    return result.response.text().trim();
+    const timeoutPromise = new Promise((resolve) => {
+      setTimeout(() => resolve(null), timeoutMs);
+    });
+
+    const result = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+    if (!result) return null;
+
+    const text = result.response.text().trim();
+    setCache(cacheKey, text, cacheTtlMs);
+    return text;
   } catch (error) {
     console.error("Gemini LLM Error:", error);
     return null;

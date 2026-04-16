@@ -1,0 +1,9 @@
+pyannote.audio
+torch
+torchvision
+torchaudio
+websockets
+numpy
+scipy
+python-dotenv
+onnxruntime

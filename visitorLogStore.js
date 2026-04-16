@@ -41,11 +41,14 @@ class VisitorLogStore {
         allLogs = JSON.parse(content);
       }
 
-      // Merge current memory with disk (keeping most recent versions)
+      // Optimization: Use a Set for O(1) lookups instead of nested find()
+      const existingIds = new Set(allLogs.map(l => l.visitor_log_id));
       const merged = [...allLogs];
+      
       for (const log of this.logs) {
-        if (!allLogs.find(l => l.visitor_log_id === log.visitor_log_id)) {
+        if (!existingIds.has(log.visitor_log_id)) {
             merged.push(log);
+            existingIds.add(log.visitor_log_id); // Prevent duplicates within this.logs too
         }
       }
 
