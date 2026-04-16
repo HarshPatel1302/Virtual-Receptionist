@@ -315,6 +315,195 @@
       color: #dbeafe;
     }
 
+    .approvals-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.55);
+      backdrop-filter: blur(4px);
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .approvals-overlay.open {
+      display: flex;
+    }
+
+    .approvals-panel {
+      width: min(920px, 100%);
+      max-height: min(78vh, 720px);
+      background: #0b1224;
+      border: 1px solid #1f2a44;
+      border-radius: 18px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .approvals-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0.08) 0%, rgba(2, 6, 23, 0) 100%);
+    }
+
+    .approvals-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .approvals-title h2 {
+      margin: 0;
+      font-size: 14px;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #dbeafe;
+      font-weight: 900;
+    }
+
+    .approvals-title small {
+      color: #94a3b8;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 52vw;
+    }
+
+    .approvals-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pill-btn {
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(15, 23, 42, 0.75);
+      color: #e2e8f0;
+      padding: 8px 10px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 800;
+      font-size: 12px;
+      transition: all 0.2s ease;
+    }
+
+    .pill-btn:hover {
+      border-color: rgba(59, 130, 246, 0.55);
+      color: #dbeafe;
+      background: rgba(59, 130, 246, 0.12);
+    }
+
+    .pill-btn.danger:hover {
+      border-color: rgba(239, 68, 68, 0.6);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fecaca;
+    }
+
+    .approvals-body {
+      padding: 14px 16px 16px;
+      overflow: auto;
+    }
+
+    .approvals-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      color: #94a3b8;
+      font-size: 12px;
+    }
+
+    .approvals-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .approvals-panel { max-height: 86vh; }
+      .approvals-list { grid-template-columns: 1fr; }
+      .approvals-title small { max-width: 72vw; }
+    }
+
+    .approval-card {
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      background: rgba(15, 23, 42, 0.65);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .approval-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .approval-main {
+      min-width: 0;
+    }
+
+    .approval-name {
+      margin: 0;
+      color: #e2e8f0;
+      font-weight: 900;
+      font-size: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .approval-sub {
+      margin: 2px 0 0;
+      color: #94a3b8;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 900;
+      padding: 6px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #bfdbfe;
+      background: rgba(59, 130, 246, 0.12);
+      white-space: nowrap;
+    }
+
+    .approval-details {
+      margin: 0;
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(2, 6, 23, 0.45);
+      color: #cbd5e1;
+      font-size: 12px;
+      line-height: 1.4;
+      max-height: 240px;
+      overflow: auto;
+    }
+
+    .approval-footer {
+      display: flex;
+      justify-content: flex-end;
+    }
+
     .bubble {
       max-width: 85%;
       padding: 14px 18px;
@@ -447,13 +636,36 @@
 	        <div id="status" class="status-text">TAP TO START</div>
 	      </div>
 
-      <div id="camera-container" style="display:none;">
-        <video id="video" width="400" height="300" autoplay></video>
-        <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
-      </div>
+	      <div id="camera-container" style="display:none;">
+	        <video id="video" width="400" height="300" autoplay></video>
+	        <canvas id="canvas" width="400" height="300" style="display:none;"></canvas>
+	      </div>
 
-      <main id="chat" class="chat"></main>
-    </section>
+	      <main id="chat" class="chat"></main>
+
+	      <div id="approvals-overlay" class="approvals-overlay" aria-hidden="true">
+	        <div class="approvals-panel" role="dialog" aria-modal="true" aria-label="Approvals panel">
+	          <div class="approvals-header">
+	            <div class="approvals-title">
+	              <h2>Approvals</h2>
+	              <small id="approvals-subtitle">Preview pending approvals</small>
+	            </div>
+	            <div class="approvals-actions">
+	              <button id="approvals-refresh" class="pill-btn" type="button">Refresh</button>
+	              <button id="approvals-close" class="pill-btn danger" type="button">Close</button>
+	            </div>
+	          </div>
+	          <div class="approvals-body">
+	            <div class="approvals-meta">
+	              <div id="approvals-status">—</div>
+	              <div id="approvals-count">0 items</div>
+	            </div>
+	            <div id="approvals-list" class="approvals-list"></div>
+	            <pre id="approvals-raw" class="approval-details" style="display:none;"></pre>
+	          </div>
+	        </div>
+	      </div>
+	    </section>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/opusscript@0.1.1/index.min.js"></script>
@@ -464,6 +676,14 @@
 	    const mainBtn = document.getElementById("main-btn");
 	    const actionLayer = document.getElementById("action-layer");
 	    const approvalsBtn = document.getElementById("approvals-btn");
+	    const approvalsOverlay = document.getElementById("approvals-overlay");
+	    const approvalsCloseBtn = document.getElementById("approvals-close");
+	    const approvalsRefreshBtn = document.getElementById("approvals-refresh");
+	    const approvalsStatusEl = document.getElementById("approvals-status");
+	    const approvalsCountEl = document.getElementById("approvals-count");
+	    const approvalsListEl = document.getElementById("approvals-list");
+	    const approvalsRawEl = document.getElementById("approvals-raw");
+	    const approvalsSubtitleEl = document.getElementById("approvals-subtitle");
 	    const authScreen = document.getElementById("auth-screen");
 	    const dashboardScreen = document.getElementById("dashboard-screen");
 	    const continueBtn = document.getElementById("auth-continue");
@@ -1108,12 +1328,17 @@
 	    async function checkApprovals() {
 	      const cfg = getAuthConfig();
 	      if (!cfg.token) {
-	        addBubble("Please login first to check approvals.", "bot");
+	        openApprovalsPanel();
+	        setApprovalsState({ status: "Please login first", count: 0 });
+	        showApprovalsRaw({ error: "Missing token. Please login first." });
 	        return;
 	      }
 
 	      try {
+	        openApprovalsPanel();
 	        statusEl.textContent = "CHECKING APPROVALS...";
+	        setApprovalsState({ status: "Loading…", count: 0 });
+	        clearApprovalsRender();
 	        const r = await fetch(resolveVisitorUrl("/visitor/approvals"), {
 	          method: "POST",
 	          headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -1133,23 +1358,168 @@
 	        }
 
 	        if (!r.ok) {
-	          addBubble(
-	            JSON.stringify({ error: `Approvals request failed (${r.status})`, body: json ?? raw }, null, 2),
-	            "bot"
-	          );
+	          setApprovalsState({ status: `Error (${r.status})`, count: 0 });
+	          showApprovalsRaw({ error: `Approvals request failed (${r.status})`, body: json ?? raw });
 	          statusEl.textContent = "APPROVALS ERROR";
 	          return;
 	        }
 
-	        addBubble(JSON.stringify({ approvals: json }, null, 2), "bot");
+	        renderApprovals(json);
 	        statusEl.textContent = "APPROVALS READY";
 	      } catch (e) {
-	        addBubble(JSON.stringify({ error: e?.message || String(e) }, null, 2), "bot");
+	        setApprovalsState({ status: "Error", count: 0 });
+	        showApprovalsRaw({ error: e?.message || String(e) });
 	        statusEl.textContent = "APPROVALS ERROR";
 	      }
 	    }
 
 	    if (approvalsBtn) approvalsBtn.addEventListener("click", checkApprovals);
+	    if (approvalsRefreshBtn) approvalsRefreshBtn.addEventListener("click", checkApprovals);
+	    if (approvalsCloseBtn) approvalsCloseBtn.addEventListener("click", closeApprovalsPanel);
+	    if (approvalsOverlay) approvalsOverlay.addEventListener("click", (e) => {
+	      if (e.target === approvalsOverlay) closeApprovalsPanel();
+	    });
+
+	    document.addEventListener("keydown", (e) => {
+	      if (e.key === "Escape" && approvalsOverlay?.classList.contains("open")) closeApprovalsPanel();
+	    });
+
+	    function openApprovalsPanel() {
+	      if (!approvalsOverlay) return;
+	      approvalsOverlay.classList.add("open");
+	      approvalsOverlay.setAttribute("aria-hidden", "false");
+	      if (approvalsSubtitleEl) approvalsSubtitleEl.textContent = `Gate: ${DEFAULT_GATE_NAME} • Company: ${COMPANY_ID}`;
+	    }
+
+	    function closeApprovalsPanel() {
+	      if (!approvalsOverlay) return;
+	      approvalsOverlay.classList.remove("open");
+	      approvalsOverlay.setAttribute("aria-hidden", "true");
+	    }
+
+	    function setApprovalsState({ status, count }) {
+	      if (approvalsStatusEl) approvalsStatusEl.textContent = status || "—";
+	      if (approvalsCountEl) approvalsCountEl.textContent = `${Number(count || 0)} item${Number(count || 0) === 1 ? "" : "s"}`;
+	    }
+
+	    function clearApprovalsRender() {
+	      if (approvalsListEl) approvalsListEl.innerHTML = "";
+	      if (approvalsRawEl) {
+	        approvalsRawEl.textContent = "";
+	        approvalsRawEl.style.display = "none";
+	      }
+	    }
+
+	    function showApprovalsRaw(payload) {
+	      if (!approvalsRawEl) return;
+	      approvalsRawEl.style.display = "block";
+	      approvalsRawEl.textContent = JSON.stringify(payload, null, 2);
+	    }
+
+	    function extractApprovalsItems(payload) {
+	      if (Array.isArray(payload)) return payload;
+	      if (!payload || typeof payload !== "object") return [];
+	      if (Array.isArray(payload.data)) return payload.data;
+	      if (Array.isArray(payload.approvals)) return payload.approvals;
+	      if (payload.data && typeof payload.data === "object") {
+	        const firstArrayKey = Object.keys(payload.data).find((k) => Array.isArray(payload.data[k]));
+	        if (firstArrayKey) return payload.data[firstArrayKey];
+	      }
+	      const directArrayKey = Object.keys(payload).find((k) => Array.isArray(payload[k]));
+	      if (directArrayKey) return payload[directArrayKey];
+	      return [];
+	    }
+
+	    function pick(obj, keys) {
+	      for (const k of keys) {
+	        if (obj && Object.prototype.hasOwnProperty.call(obj, k) && obj[k] != null && String(obj[k]).trim() !== "") {
+	          return obj[k];
+	        }
+	      }
+	      return "";
+	    }
+
+	    function renderApprovals(payload) {
+	      const items = extractApprovalsItems(payload);
+	      setApprovalsState({ status: "OK", count: items.length });
+
+	      if (!approvalsListEl) return;
+	      approvalsListEl.innerHTML = "";
+
+	      if (!items.length) {
+	        showApprovalsRaw(payload);
+	        return;
+	      }
+
+	      // Render cards; keep raw JSON available when needed.
+	      if (approvalsRawEl) approvalsRawEl.style.display = "none";
+
+	      for (const item of items) {
+	        const container = document.createElement("div");
+	        container.className = "approval-card";
+
+	        const name =
+	          pick(item, ["visitor_name", "name", "visitorName"]) ||
+	          pick(item?.visitor, ["name"]) ||
+	          "Unknown visitor";
+	        const mobile = pick(item, ["mobile_number", "mobile", "visitor_mobile"]);
+	        const resident =
+	          pick(item, ["member_name", "resident_name", "resident"]) ||
+	          pick(item?.member, ["name"]) ||
+	          pick(item?.member_details?.[0], ["name"]) ||
+	          "";
+	        const inTime = pick(item, ["in_time", "visitor_check_in", "check_in", "checkIn"]);
+	        const status = pick(item, ["status", "approval_status", "state"]) || "pending";
+
+	        const top = document.createElement("div");
+	        top.className = "approval-top";
+
+	        const main = document.createElement("div");
+	        main.className = "approval-main";
+	        main.innerHTML = `
+	          <p class="approval-name">${String(name)}</p>
+	          <p class="approval-sub">${[
+	            mobile ? `📱 ${mobile}` : "",
+	            resident ? `🏠 ${resident}` : "",
+	            inTime ? `⏱ ${inTime}` : "",
+	          ]
+	            .filter(Boolean)
+	            .join(" • ")}</p>
+	        `;
+
+	        const badge = document.createElement("div");
+	        badge.className = "badge";
+	        badge.textContent = String(status || "pending").toUpperCase();
+
+	        top.appendChild(main);
+	        top.appendChild(badge);
+
+	        const details = document.createElement("pre");
+	        details.className = "approval-details";
+	        details.textContent = JSON.stringify(item, null, 2);
+	        details.style.display = "none";
+
+	        const footer = document.createElement("div");
+	        footer.className = "approval-footer";
+
+	        const toggle = document.createElement("button");
+	        toggle.type = "button";
+	        toggle.className = "pill-btn";
+	        toggle.textContent = "Preview";
+	        toggle.addEventListener("click", () => {
+	          const isOpen = details.style.display !== "none";
+	          details.style.display = isOpen ? "none" : "block";
+	          toggle.textContent = isOpen ? "Preview" : "Hide";
+	        });
+
+	        footer.appendChild(toggle);
+
+	        container.appendChild(top);
+	        container.appendChild(details);
+	        container.appendChild(footer);
+	        approvalsListEl.appendChild(container);
+	      }
+	    }
 
 	    let playbackContext = null;
 	    let nextPlaybackTime = 0;
