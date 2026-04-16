@@ -290,6 +290,31 @@
       border-color: #64748b;
     }
 
+    .approvals-btn {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      background: rgba(59, 130, 246, 0.15);
+      color: #bfdbfe;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      z-index: 1000;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      backdrop-filter: blur(8px);
+    }
+
+    .approvals-btn:hover {
+      background: rgba(59, 130, 246, 0.25);
+      border-color: rgba(59, 130, 246, 0.6);
+      color: #dbeafe;
+    }
+
     .bubble {
       max-width: 85%;
       padding: 14px 18px;
@@ -412,14 +437,15 @@
       </div>
     </section>
 
-    <section id="dashboard-screen" class="screen">
-      <div id="action-layer" class="action-container pulse">
-        <canvas id="audio-visualizer"
-          style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;"></canvas>
-        <button id="main-btn" onclick="toggleAction()">Chat</button>
-        <button id="reset-filter-btn" class="reset-btn" onclick="voiceClient?.resetFilter()">Reset Filter</button>
-        <div id="status" class="status-text">TAP TO START</div>
-      </div>
+	    <section id="dashboard-screen" class="screen">
+	      <div id="action-layer" class="action-container pulse">
+	        <canvas id="audio-visualizer"
+	          style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;"></canvas>
+	        <button id="main-btn" onclick="toggleAction()">Chat</button>
+	        <button id="reset-filter-btn" class="reset-btn" onclick="voiceClient?.resetFilter()">Reset Filter</button>
+	        <button id="approvals-btn" class="approvals-btn" type="button">Approvals</button>
+	        <div id="status" class="status-text">TAP TO START</div>
+	      </div>
 
       <div id="camera-container" style="display:none;">
         <video id="video" width="400" height="300" autoplay></video>
@@ -433,13 +459,14 @@
   <script src="https://cdn.jsdelivr.net/npm/opusscript@0.1.1/index.min.js"></script>
   <script src="voiceClient.js"></script>
   <script>
-    const chatEl = document.getElementById("chat");
-    const statusEl = document.getElementById("status");
-    const mainBtn = document.getElementById("main-btn");
-    const actionLayer = document.getElementById("action-layer");
-    const authScreen = document.getElementById("auth-screen");
-    const dashboardScreen = document.getElementById("dashboard-screen");
-    const continueBtn = document.getElementById("auth-continue");
+	    const chatEl = document.getElementById("chat");
+	    const statusEl = document.getElementById("status");
+	    const mainBtn = document.getElementById("main-btn");
+	    const actionLayer = document.getElementById("action-layer");
+	    const approvalsBtn = document.getElementById("approvals-btn");
+	    const authScreen = document.getElementById("auth-screen");
+	    const dashboardScreen = document.getElementById("dashboard-screen");
+	    const continueBtn = document.getElementById("auth-continue");
 
     let voiceClient = null;
     let isActive = false;
@@ -990,8 +1017,9 @@
       return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
     }
 
-    const COMPANY_ID = 8196;
-    const COMPANY_NAME = "cyberone";
+	    const COMPANY_ID = 8196;
+	    const COMPANY_NAME = "cyberone";
+	    const DEFAULT_GATE_NAME = "cyberone lobby";
 
     const uploadImage = async (file) => {
       const fd = new FormData();
@@ -1049,12 +1077,12 @@
       return { visitor_log_id, in_time, user_id, purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId };
     };
 
-    const sendFCM = async (s) => {
-      const memberMobile = s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "";
-      const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
-      const inTime = s.visitor_check_in || formatCheckInDate(new Date());
-      const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
-      const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
+	    const sendFCM = async (s) => {
+	      const memberMobile = s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "";
+	      const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
+	      const inTime = s.visitor_check_in || formatCheckInDate(new Date());
+	      const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
+	      const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
 
       const r = await fetch(resolveVisitorUrl("/visitor/sendFcmNotification"), {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -1073,13 +1101,59 @@
           purpose_category: String(purposeCategory),
           self_check_in: "0"
         })
-      });
-      return await r.json();
-    };
+	      });
+	      return await r.json();
+	    };
 
-    let playbackContext = null;
-    let nextPlaybackTime = 0;
-    let activeSources = [];
+	    async function checkApprovals() {
+	      const cfg = getAuthConfig();
+	      if (!cfg.token) {
+	        addBubble("Please login first to check approvals.", "bot");
+	        return;
+	      }
+
+	      try {
+	        statusEl.textContent = "CHECKING APPROVALS...";
+	        const r = await fetch(resolveVisitorUrl("/visitor/approvals"), {
+	          method: "POST",
+	          headers: { "Content-Type": "application/json", ...authHeaders() },
+	          body: JSON.stringify({
+	            company_id: COMPANY_ID,
+	            in_gate: DEFAULT_GATE_NAME,
+	            is_secondary: false,
+	          }),
+	        });
+
+	        const raw = await r.text();
+	        let json;
+	        try {
+	          json = raw ? JSON.parse(raw) : null;
+	        } catch {
+	          json = null;
+	        }
+
+	        if (!r.ok) {
+	          addBubble(
+	            JSON.stringify({ error: `Approvals request failed (${r.status})`, body: json ?? raw }, null, 2),
+	            "bot"
+	          );
+	          statusEl.textContent = "APPROVALS ERROR";
+	          return;
+	        }
+
+	        addBubble(JSON.stringify({ approvals: json }, null, 2), "bot");
+	        statusEl.textContent = "APPROVALS READY";
+	      } catch (e) {
+	        addBubble(JSON.stringify({ error: e?.message || String(e) }, null, 2), "bot");
+	        statusEl.textContent = "APPROVALS ERROR";
+	      }
+	    }
+
+	    if (approvalsBtn) approvalsBtn.addEventListener("click", checkApprovals);
+
+	    let playbackContext = null;
+	    let nextPlaybackTime = 0;
+	    let activeSources = [];
 
     function clearPlayback() {
       activeSources.forEach(s => {
