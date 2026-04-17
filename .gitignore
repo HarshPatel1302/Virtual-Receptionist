@@ -1,21 +1,41 @@
 # Environment variables (NEVER push secrets!)
 .env
+*.local
 
 # Node modules
 node_modules/
+avatar/node_modules/
 
 # OS files
 .DS_Store
+**/ .DS_Store
 
 # Logs
 *.log
 npm-debug.log*
 
-# Skill/agent cache files
+# Skill/agent cache and metadata
 skills-lock.json
+.agents/
+avatar/.agents/
 
 # Test coverage
 coverage/
 
-# Uplaod photos
-uploads/.env
+# Uploads
+public/uploads/
+
+# Local Data/Databases (Sensitive)
+sessions.json
+visitor_logs.json
+users.json
+*copy.json
+
+# Temporary/Test Scripts
+test_gemini.js
+bdd_json_flow.js
+
+# Build artifacts
+dist/
+build/
+avatar/dist/
