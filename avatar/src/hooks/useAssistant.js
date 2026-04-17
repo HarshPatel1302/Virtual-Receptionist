@@ -1,0 +1,249 @@
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { fetchBackendTools } from '../utils/assistantApi';
+
+export function useAssistant(apiKey, headRef, onToolResult) {
+  const [active, setActive] = useState(false);
+  const [status, setStatus] = useState("Disconnected");
+  const [transcript, setTranscript] = useState([]); 
+  const [volume, setVolume] = useState(0);
+
+  const geminiWsRef = useRef(null);
+  const appWsRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const workletNodeRef = useRef(null);
+  const toolsRef = useRef([]);
+  const sessionIdRef = useRef("v-" + Math.random().toString(36).substring(2, 9));
+
+  const isBotSpeakingRef = useRef(false);
+  const hasInterruptedRef = useRef(false);
+  const isPrimarySpeakerRef = useRef(true);
+
+  const addTranscript = useCallback((text, role) => {
+    if (!text || text.trim() === "") return;
+    setTranscript(prev => {
+      const newHistory = [...prev, { text, role, id: Date.now() }];
+      return newHistory.slice(-3);
+    });
+  }, []);
+
+  useEffect(() => {
+    fetchBackendTools().then(t => { if (t) toolsRef.current = t; });
+  }, []);
+
+  const arrayBufferToBase64 = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const len = bytes.byteLength;
+    for (let i = 0; i < len; i += 8192) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    return window.btoa(binary);
+  };
+
+  const stop = useCallback(() => {
+    if (geminiWsRef.current) geminiWsRef.current.close();
+    if (appWsRef.current) appWsRef.current.close();
+    if (audioContextRef.current) audioContextRef.current.close();
+    if (headRef.current) headRef.current.streamStop();
+    setActive(false);
+    setStatus("Disconnected");
+    isBotSpeakingRef.current = false;
+  }, [headRef]);
+
+  const triggerInterruption = useCallback(() => {
+    if (geminiWsRef.current?.readyState === WebSocket.OPEN) {
+      geminiWsRef.current.send(JSON.stringify({
+        clientContent: { turns: [], turnComplete: false }
+      }));
+    }
+    if (headRef.current) headRef.current.streamInterrupt();
+    isBotSpeakingRef.current = false;
+  }, [headRef]);
+
+  const connectToGemini = useCallback(() => {
+    return new Promise((resolve, reject) => {
+      const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+      const ws = new WebSocket(url);
+      geminiWsRef.current = ws;
+
+      ws.onopen = () => {
+        const setupMessage = {
+          setup: {
+            model: "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            generation_config: {
+              response_modalities: ["AUDIO"],
+              speech_config: {
+                voice_config: {
+                  prebuilt_voice_config: { voice_name: "Aoede" }
+                }
+              }
+            },
+            input_audio_transcription: {},
+            output_audio_transcription: {},
+            system_instruction: {
+              parts: [{ text: "You are Priya, the CyberOne Assistant. Be professional and friendly." }]
+            },
+            tools: [{ function_declarations: toolsRef.current }]
+          }
+        };
+        ws.send(JSON.stringify(setupMessage));
+        resolve();
+      };
+
+      ws.onmessage = async (event) => {
+        let data;
+        try {
+          const text = await (event.data instanceof Blob ? event.data.text() : event.data);
+          data = JSON.parse(text);
+        } catch (e) { return; }
+
+        if (data.setupComplete) {
+          setStatus("Ready");
+          setActive(true);
+          if (headRef.current) headRef.current.streamStart({ sampleRate: 24000, lipsyncType: 'words' });
+          
+          ws.send(JSON.stringify({
+            clientContent: {
+              turns: [{ parts: [{ text: "Greet me professionally as Priya." }], role: "user" }],
+              turnComplete: true
+            }
+          }));
+        }
+
+        if (data.toolCall) {
+          const toolCall = data.toolCall.functionCalls[0];
+          setStatus(`Executing: ${toolCall.name}`);
+          if (appWsRef.current?.readyState === WebSocket.OPEN) {
+            appWsRef.current.send(JSON.stringify({
+              type: "tool_call",
+              toolName: toolCall.name,
+              params: toolCall.args,
+              callId: toolCall.id,
+              sessionId: sessionIdRef.current,
+            }));
+          }
+        }
+
+        if (data.serverContent?.modelTurn?.parts) {
+          isBotSpeakingRef.current = true;
+          for (const part of data.serverContent.modelTurn.parts) {
+            if (part.inlineData?.mimeType?.startsWith("audio/")) {
+              const audioData = AudioProcessor_base64ToUint8Array(part.inlineData.data);
+              if (headRef.current) headRef.current.streamAudio({ audio: audioData });
+            }
+            if (part.text && part.text.trim()) {
+               if (!part.text.startsWith("{") && !part.text.startsWith("[")) {
+                  addTranscript(part.text, "bot");
+               }
+            }
+          }
+        }
+
+        if (data.serverContent?.turnComplete) {
+          isBotSpeakingRef.current = false;
+          hasInterruptedRef.current = false;
+        }
+
+        if (data.serverContent?.interrupted) {
+          isBotSpeakingRef.current = false;
+          if (headRef.current) headRef.current.streamInterrupt();
+        }
+
+        if (data.serverContent?.inputAudioTranscription?.text) {
+          addTranscript(data.serverContent.inputAudioTranscription.text, "user");
+          if (isBotSpeakingRef.current) triggerInterruption();
+        }
+      };
+      ws.onerror = (err) => { setStatus("Error: Gemini"); reject(err); };
+    });
+  }, [apiKey, headRef, triggerInterruption, addTranscript]);
+
+  const connectToAppServer = useCallback(() => {
+    return new Promise((resolve, reject) => {
+      const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
+      const token = localStorage.getItem("authToken") || "mock-token";
+      const url = `ws://${host}:3001?token=${encodeURIComponent(token)}`;
+      const ws = new WebSocket(url);
+      appWsRef.current = ws;
+
+      ws.onopen = () => resolve();
+      ws.onmessage = async (event) => {
+        const text = await (event.data instanceof Blob ? event.data.text() : event.data);
+        const data = JSON.parse(text);
+        if (data.type === "speaker_status") isPrimarySpeakerRef.current = data.is_primary;
+        if (data.type === "tool_result") {
+          if (onToolResult) onToolResult(data.toolName, data.result);
+          if (geminiWsRef.current?.readyState === WebSocket.OPEN) {
+            geminiWsRef.current.send(JSON.stringify({
+              toolResponse: {
+                functionResponses: [{
+                  id: data.callId,
+                  name: data.toolName,
+                  response: { result: data.result }
+                }]
+              }
+            }));
+          }
+          setStatus("Ready");
+        }
+      };
+      ws.onerror = (err) => reject(err);
+    });
+  }, [onToolResult]);
+
+  const startMicrophone = useCallback(async () => {
+    if (!audioContextRef.current) audioContextRef.current = new AudioContext({ sampleRate: 16000 });
+    if (audioContextRef.current.state === 'suspended') await audioContextRef.current.resume();
+    
+    try { await audioContextRef.current.audioWorklet.addModule("/audioProcessor.js"); } catch (e) {}
+    
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+    });
+
+    const source = audioContextRef.current.createMediaStreamSource(stream);
+    const workletNode = new AudioWorkletNode(audioContextRef.current, "audio-processor");
+    workletNodeRef.current = workletNode;
+
+    workletNode.port.onmessage = (event) => {
+      if (event.data.type === "volume") setVolume(event.data.volume);
+      if (event.data.type === "audio") {
+        const pcmBuffer = event.data.buffer;
+        if (geminiWsRef.current?.readyState === WebSocket.OPEN && isPrimarySpeakerRef.current) {
+          if (!isBotSpeakingRef.current) {
+            const base64PCM = arrayBufferToBase64(pcmBuffer.buffer);
+            geminiWsRef.current.send(JSON.stringify({
+              realtimeInput: { mediaChunks: [{ data: base64PCM, mimeType: "audio/pcm;rate=16000" }] }
+            }));
+          }
+        }
+        if (appWsRef.current?.readyState === WebSocket.OPEN) {
+          appWsRef.current.send(JSON.stringify({
+            type: "audio", audio: arrayBufferToBase64(pcmBuffer.buffer),
+            mimeType: "audio/pcm;rate=16000", sessionId: sessionIdRef.current
+          }));
+        }
+      }
+    };
+    source.connect(workletNode);
+    workletNode.connect(audioContextRef.current.destination);
+  }, []);
+
+  const start = useCallback(async () => {
+    try {
+      setStatus("Connecting...");
+      setTranscript([]);
+      await Promise.all([connectToGemini(), connectToAppServer()]);
+      await startMicrophone();
+    } catch (err) { setStatus("Error"); stop(); }
+  }, [connectToGemini, connectToAppServer, startMicrophone, stop]);
+
+  const AudioProcessor_base64ToUint8Array = (base64) => {
+    const binaryString = window.atob(base64);
+    const bytes = new Uint8Array(binaryString.length);
+    for (let i = 0; i < binaryString.length; i++) bytes[i] = binaryString.charCodeAt(i);
+    return bytes;
+  };
+
+  return { start, stop, status, transcript, volume, active, sessionId: sessionIdRef.current };
+}
