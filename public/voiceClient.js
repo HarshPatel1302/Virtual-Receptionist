@@ -231,7 +231,7 @@ ${stateSummary}
       return;
     }
 
-    // Handle tool_call from Gemini
+    // Handle toolCall from Gemini
     if (data.toolCall) {
       const toolCall = data.toolCall.functionCalls[0];
       this.onStatus(`Looking up: ${toolCall.args.name || toolCall.name}`);
@@ -289,8 +289,8 @@ ${stateSummary}
     }
 
     // Handle user transcript
-    if (data.serverContent?.inputTranscription?.text?.trim()) {
-      const text = data.serverContent.inputTranscription.text;
+    if (data.serverContent?.inputAudioTranscription?.text?.trim()) {
+      const text = data.serverContent.inputAudioTranscription.text;
       this.onTranscript(text, "user");
 
       // Relay transcript to App Server for terminal logging
@@ -305,12 +305,15 @@ ${stateSummary}
     }
 
     // Handle assistant transcript for audio responses
-    if (data.serverContent?.outputTranscription?.text?.trim()) {
-      const text = data.serverContent.outputTranscription.text;
-      this.onTranscript(text, "assistant");
-      if (this.appWs?.readyState === WebSocket.OPEN) {
-        this.appWs.send(JSON.stringify({ type: "transcript", role: "bot", text }));
-      }
+    if (data.serverContent?.modelTurn?.parts) {
+       for (const part of data.serverContent.modelTurn.parts) {
+         if (part.text && part.text.trim()) {
+            this.onTranscript(part.text, "assistant");
+            if (this.appWs?.readyState === WebSocket.OPEN) {
+                this.appWs.send(JSON.stringify({ type: "transcript", role: "bot", text: part.text }));
+            }
+         }
+       }
     }
   }
 
@@ -320,7 +323,6 @@ ${stateSummary}
     this.isBotSpeaking = false;
 
     // 1. Tell Gemini to stop current turn immediately by sending an empty turn
-    // Removing 'interrupted: true' as it is not part of the API schema
     if (this.geminiWs?.readyState === WebSocket.OPEN) {
       this.geminiWs.send(JSON.stringify({
         clientContent: {
@@ -467,10 +469,12 @@ ${stateSummary}
               const base64PCM = this.arrayBufferToBase64(pcmBuffer.buffer);
               this.geminiWs.send(JSON.stringify({
                 realtimeInput: {
-                  audio: {
-                    mimeType: "audio/pcm;rate=16000",
-                    data: base64PCM,
-                  },
+                  mediaChunks: [
+                    {
+                        data: base64PCM,
+                        mimeType: "audio/pcm;rate=16000"
+                    }
+                  ]
                 },
               }));
             }

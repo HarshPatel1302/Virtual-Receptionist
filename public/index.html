@@ -1680,6 +1680,9 @@
 
     function playAudio(base64, mime) {
       if (!playbackContext) playbackContext = new AudioContext();
+      if (playbackContext.state === 'suspended') {
+        playbackContext.resume();
+      }
 
       // If we are significantly behind, reset the clock
       if (playbackContext.currentTime > nextPlaybackTime) {
