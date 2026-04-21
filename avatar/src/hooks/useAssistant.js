@@ -63,10 +63,12 @@ export function useAssistant(apiKey, headRef, onToolResult) {
   const connectToGemini = useCallback(() => {
     return new Promise((resolve, reject) => {
       const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+      console.log("[useAssistant] Connecting to Gemini...");
       const ws = new WebSocket(url);
       geminiWsRef.current = ws;
 
       ws.onopen = () => {
+        console.log("[useAssistant] Gemini WS opened. Sending setup...");
         const setupMessage = {
           setup: {
             model: "models/gemini-2.5-flash-native-audio-preview-12-2025",
@@ -98,10 +100,25 @@ export function useAssistant(apiKey, headRef, onToolResult) {
         } catch (e) { return; }
 
         if (data.setupComplete) {
+          console.log("[useAssistant] Gemini setupComplete received");
           setStatus("Ready");
           setActive(true);
-          if (headRef.current) headRef.current.streamStart({ sampleRate: 24000, lipsyncType: 'words' });
+
+          // CRITICAL: streamStart is async (loads playback worklet).
+          // Must await it before sending the greeting, otherwise Gemini's
+          // audio response arrives before the streaming pipeline is ready
+          // and audio is silently dropped.
+          if (headRef.current) {
+            try {
+              console.log("[useAssistant] Awaiting avatar streamStart...");
+              await headRef.current.streamStart({ sampleRate: 24000, lipsyncType: 'words' });
+              console.log("[useAssistant] Avatar streaming ready");
+            } catch (e) {
+              console.error("[useAssistant] streamStart failed:", e);
+            }
+          }
           
+          console.log("[useAssistant] Sending initial greeting prompt to Gemini");
           ws.send(JSON.stringify({
             clientContent: {
               turns: [{ parts: [{ text: "Greet me professionally as Priya." }], role: "user" }],
@@ -112,6 +129,7 @@ export function useAssistant(apiKey, headRef, onToolResult) {
 
         if (data.toolCall) {
           const toolCall = data.toolCall.functionCalls[0];
+          console.log("[useAssistant] Tool call received:", toolCall.name, toolCall.args);
           setStatus(`Executing: ${toolCall.name}`);
           if (appWsRef.current?.readyState === WebSocket.OPEN) {
             appWsRef.current.send(JSON.stringify({
@@ -128,6 +146,7 @@ export function useAssistant(apiKey, headRef, onToolResult) {
           isBotSpeakingRef.current = true;
           for (const part of data.serverContent.modelTurn.parts) {
             if (part.inlineData?.mimeType?.startsWith("audio/")) {
+              console.log("[useAssistant] Received audio chunk:", part.inlineData.mimeType);
               const audioData = AudioProcessor_base64ToUint8Array(part.inlineData.data);
               if (headRef.current) headRef.current.streamAudio({ audio: audioData });
             }
@@ -140,6 +159,7 @@ export function useAssistant(apiKey, headRef, onToolResult) {
         }
 
         if (data.serverContent?.turnComplete) {
+          console.log("[useAssistant] Turn complete");
           isBotSpeakingRef.current = false;
           hasInterruptedRef.current = false;
         }
@@ -154,7 +174,25 @@ export function useAssistant(apiKey, headRef, onToolResult) {
           if (isBotSpeakingRef.current) triggerInterruption();
         }
       };
-      ws.onerror = (err) => { setStatus("Error: Gemini"); reject(err); };
+
+      ws.onerror = (err) => {
+        console.error("[useAssistant] Gemini WS error:", err);
+        setStatus("Error: Gemini connection failed");
+        reject(err);
+      };
+
+      ws.onclose = (event) => {
+        console.warn(`[useAssistant] Gemini WS closed: code=${event.code} reason="${event.reason}"`);
+        if (event.code === 1008) {
+          setStatus("Error: Model not available for this API key");
+        } else if (event.code === 1006) {
+          setStatus("Error: Gemini disconnected (check API key/network)");
+        } else if (event.code !== 1000) {
+          setStatus(`Gemini disconnected (code: ${event.code})`);
+        }
+        setActive(false);
+        isBotSpeakingRef.current = false;
+      };
     });
   }, [apiKey, headRef, triggerInterruption, addTranscript]);
 
@@ -233,9 +271,16 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     try {
       setStatus("Connecting...");
       setTranscript([]);
+      console.log("[useAssistant] Starting connections...");
       await Promise.all([connectToGemini(), connectToAppServer()]);
+      console.log("[useAssistant] Both connections established. Starting microphone...");
       await startMicrophone();
-    } catch (err) { setStatus("Error"); stop(); }
+      console.log("[useAssistant] Microphone started. Assistant is live.");
+    } catch (err) {
+      console.error("[useAssistant] Start failed:", err);
+      setStatus("Error: " + (err.message || "Connection failed"));
+      stop();
+    }
   }, [connectToGemini, connectToAppServer, startMicrophone, stop]);
 
   const AudioProcessor_base64ToUint8Array = (base64) => {
@@ -247,3 +292,4 @@ export function useAssistant(apiKey, headRef, onToolResult) {
 
   return { start, stop, status, transcript, volume, active, sessionId: sessionIdRef.current };
 }
+
