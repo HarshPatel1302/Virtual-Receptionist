@@ -62,8 +62,14 @@ async function main() {
   const AUTH_BASE = (process.env.AUTH_BASE || "https://societybackend.cubeone.in/api").replace(/\/+$/, "");
   const VISITOR_BASE = (process.env.VISITOR_BASE || "https://stggateapi.cubeone.in/api").replace(/\/+$/, "");
 
-  const USERNAME = process.env.USERNAME || "917666755466";
-  const PASSWORD = process.env.PASSWORD || "123456789";
+  const USERNAME = process.env.USERNAME || "";
+  const PASSWORD = process.env.PASSWORD || "";
+
+  if (!USERNAME || !PASSWORD) {
+    console.error("Error: USERNAME and PASSWORD environment variables are required.");
+    process.exit(1);
+  }
+
 
   const COMPANY_ID = Number(process.env.COMPANY_ID || 8196);
   const COMPANY_NAME = process.env.COMPANY_NAME || "cyberone";

@@ -9,7 +9,12 @@ const OpusScript = require("opusscript");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 
-const JWT_SECRET = process.env.JWT_SECRET || "one-stream-secret-key-2026";
+const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-keep-it-safe";
+if (JWT_SECRET === "dev-secret-keep-it-safe" && process.env.NODE_ENV === "production") {
+  throw new Error("JWT_SECRET environment variable is required in production");
+}
+
+
 
 const { expandMembers, buildIndex, findMember } = require("./memberIndex");
 const { buildResponse, handleNumberReply, getLLMResponse } = require("./responseBuilder");
