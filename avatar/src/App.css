@@ -27,7 +27,7 @@ html, body, #root {
 .background-layer {
   position: absolute;
   inset: 0;
-  background: url('/CyberOne_BG.png') center/cover no-repeat;
+  background: url('/New_bg.png') center/cover no-repeat;
   z-index: 1;
 }
 
@@ -89,6 +89,41 @@ html, body, #root {
   font-weight: 700;
   font-size: 0.9rem;
   letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.confirmation-popup:hover {
+  background: rgba(0, 242, 255, 0.25);
+  border-color: var(--cyan-glow);
+  transform: scale(1.02);
+}
+
+.popups-container.selection {
+  left: 5%;
+  top: 30%;
+  width: 350px;
+  align-items: flex-start;
+}
+
+.selection-title {
+  color: var(--cyan-glow);
+  font-size: 0.7rem;
+  letter-spacing: 3px;
+  margin-bottom: 0.5rem;
+  font-weight: 900;
+  text-shadow: 0 0 10px var(--cyan-glow);
+}
+
+.confirmation-popup.cancel-btn {
+  border-color: rgba(255, 51, 51, 0.4);
+  color: #ff3333;
+  margin-top: 1rem;
+}
+
+.confirmation-popup.cancel-btn:hover {
+  background: rgba(255, 51, 51, 0.1);
+  border-color: #ff3333;
 }
 
 /* Camera Preview Overlay */

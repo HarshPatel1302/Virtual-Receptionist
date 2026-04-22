@@ -24,6 +24,12 @@ const Avatar = forwardRef(({ avatarOptions = {}, onInit = null }, ref) => {
       ttsEndpoint: "https://eu-texttospeech.googleapis.com/v1beta1/text:synthesize",
       lipsyncModules: ["en", "fi"],
       cameraView: "upper",
+      cameraRotateEnable: false,
+      cameraZoomEnable: false,
+      cameraPanEnable: false,
+      avatarIdleEyeContact: 0,
+      avatarIdleHeadMove: 0,
+      modelMovementFactor: 0,
       ...avatarOptions
     };
 

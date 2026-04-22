@@ -177,6 +177,12 @@ function App() {
     }
 
     if (toolName === "update_visitor_info" && result.success) {
+      // Clear ambiguity selection if it exists
+      setSelectionData(null);
+      
+      if (currentHeadRef.current) {
+        currentHeadRef.current.playGesture("nod", 1);
+      }
       const d = result.data;
       setVisitorData(prev => {
         if (d.visitor_name && prev.visitorName !== d.visitor_name) showPopup(`VISITOR: ${d.visitor_name}`);
@@ -309,19 +315,24 @@ function App() {
         ))}
       </div>
 
-      {/* Member Selection Overlay */}
+      {/* Member Selection Popups */}
       {selectionData && (
-        <div className="selection-overlay">
-          <div className="selection-card">
-            <h3>SELECT RESIDENT</h3>
-            <div className="selection-list">
-              {selectionData.map((m, idx) => (
-                <button key={idx} className="selection-btn" onClick={() => handleMemberSelect(m)}>
-                  {m.name} (Unit {m.unit_id})
-                </button>
-              ))}
+        <div className="popups-container selection">
+          <div className="selection-title">AMBIGUITY DETECTED: SELECT RESIDENT</div>
+          {selectionData.map((m, idx) => (
+            <div 
+              key={idx} 
+              className="confirmation-popup" 
+              onClick={() => handleMemberSelect(m)}
+            >
+              {m.name} (Unit {m.unit_id})
             </div>
-            <button className="btn-close-selection" onClick={() => setSelectionData(null)}>CANCEL</button>
+          ))}
+          <div 
+            className="confirmation-popup cancel-btn" 
+            onClick={() => setSelectionData(null)}
+          >
+            CANCEL SELECTION
           </div>
         </div>
       )}
