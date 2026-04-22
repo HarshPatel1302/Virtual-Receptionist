@@ -39,3 +39,10 @@ bdd_json_flow.js
 dist/
 build/
 avatar/dist/
+
+# Large/Static Assets in Root (prefer keeping these in public/ or assets/)
+/*.png
+/*.jpg
+/*.jpeg
+/*.svg
+/*.gif
