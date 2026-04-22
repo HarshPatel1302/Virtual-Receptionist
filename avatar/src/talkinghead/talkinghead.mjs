@@ -842,7 +842,7 @@ class TalkingHead {
       this.camera = this.opt.avatarOnlyCamera;
     } else {
       this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      this.renderer.setClearColor( 0x222222, 1 ); // Added background color
+      this.renderer.setClearColor( 0x000000, 0 ); 
       this.renderer.setPixelRatio( this.opt.modelPixelRatio * window.devicePixelRatio );
       this.renderer.setSize(this.nodeAvatar.clientWidth, this.nodeAvatar.clientHeight);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;

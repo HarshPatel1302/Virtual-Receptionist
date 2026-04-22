@@ -19,6 +19,15 @@
       "member_old_sso_id": null
     },
     {
+      "name": "Pradeep Misal",
+      "unit_id": 7777,
+      "member_ids": 50,
+      "email": "pradeepmisal@midasit.com",
+      "mobile_number": "8605576258",
+      "building_unit": "Pradeep",
+      "member_old_sso_id": null
+    },
+    {
       "name": "Varsha Sudam",
       "unit_id": 73,
       "member_ids": 387,
@@ -2861,15 +2870,6 @@
       "mobile_number": "917507387540",
       "building_unit": "Society Manager",
       "member_old_sso_id": 98401
-    },
-    {
-      "name": "Sandesh Khilari",
-      "unit_id": 451,
-      "member_ids": 9307764996,
-      "email": null,
-      "mobile_number": "9307764996",
-      "building_unit": "Sandesh",
-      "member_old_sso_id": null
     }
   ]
 }

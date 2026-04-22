@@ -41,7 +41,7 @@ function loadSandeshMember() {
   const parsed = JSON.parse(raw);
   const list = Array.isArray(parsed) ? parsed : parsed.member_details || [];
 
-  const targetName = String(process.env.MEMBER_NAME || "sandesh").trim().toLowerCase();
+  const targetName = String(process.env.MEMBER_NAME || "Pradeep").trim().toLowerCase();
   const targetMobile = String(process.env.MEMBER_MOBILE || "9307764996").trim();
 
   const match =
@@ -68,7 +68,7 @@ async function main() {
   const COMPANY_ID = Number(process.env.COMPANY_ID || 8196);
   const COMPANY_NAME = process.env.COMPANY_NAME || "cyberone";
 
-  const VISITOR_NAME = process.env.VISITOR_NAME || "Sandesh";
+  const VISITOR_NAME = process.env.VISITOR_NAME || "Pradeep";
   const VISITOR_MOBILE = String(process.env.VISITOR_MOBILE || "9307764996").trim();
   const COMING_FROM = process.env.COMING_FROM || "Amazon";
   const PURPOSE_CATEGORY_ID = Number(process.env.PURPOSE_CATEGORY_ID || 1);

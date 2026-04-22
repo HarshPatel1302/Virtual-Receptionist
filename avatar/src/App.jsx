@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import Avatar from './components/Avatar'
 import Login from './components/Login'
+import Waveform from './components/Waveform'
 import { useAssistant } from './hooks/useAssistant'
 import { 
   uploadVisitorImage, 
@@ -11,109 +12,223 @@ import {
 import './App.css'
 
 function App() {
+  // --- 1. STATE & REFS ---
+  const [authenticated, setAuthenticated] = useState(!!localStorage.getItem('authToken'));
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [regStatus, setRegStatus] = useState("");
+  const [visitorData, setVisitorData] = useState({
+    residentName: "",
+    visitorName: "",
+    mobile: "",
+    purpose: ""
+  });
+  const [popups, setPopups] = useState([]);
+  const [selectionData, setSelectionData] = useState(null);
+
   const avatarRef = useRef(null);
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
-  
-  const [authenticated, setAuthenticated] = useState(!!localStorage.getItem('authToken'));
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [status, setStatus] = useState("Initializing...");
-  const [isCapturing, setIsCapturing] = useState(false);
-  const [regStatus, setRegStatus] = useState("");
-
   const currentHeadRef = useRef(null);
+  const popupSideRef = useRef('left');
 
-  // --- VISITOR REGISTRATION FLOW ---
+  // --- 2. UTILS ---
+  const showPopup = useCallback((text) => {
+    if (!text) return;
+    const id = Date.now() + Math.random();
+    const side = popupSideRef.current;
+    popupSideRef.current = side === 'left' ? 'right' : 'left';
+    
+    setPopups(prev => [...prev, { id, text, side }]);
+    
+    // Auto-destroy after 3 seconds as requested
+    setTimeout(() => {
+      setPopups(prev => prev.filter(p => p.id !== id));
+    }, 3000);
+  }, []);
+
+  const dismissPopup = useCallback((id) => {
+    setPopups(prev => prev.filter(p => p.id !== id));
+  }, []);
+
+  // --- 3. REGISTRATION FLOW ---
   const handleRegistration = useCallback(async (toolResult) => {
     try {
       setIsCapturing(true);
-      setRegStatus("Preparing Camera...");
+      showPopup("FINALIZING REGISTRATION");
       
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      if (videoRef.current) videoRef.current.srcObject = stream;
+      const v = toolResult.visitor_info || {};
+      const m = toolResult.member_info || {};
       
-      await new Promise(r => setTimeout(r, 2000));
+      setVisitorData({
+        visitorName: v.name || "",
+        mobile: v.mobile || "",
+        purpose: v.purpose || "",
+        residentName: m.name || ""
+      });
+
+      if (currentHeadRef.current) {
+        currentHeadRef.current.playGesture("thumbup", 3);
+      }
+      
+      console.log("Starting camera for registration...");
+      const stream = await navigator.mediaDevices.getUserMedia({ 
+        video: { width: 640, height: 480 } 
+      });
+      
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        try {
+          await videoRef.current.play();
+          console.log("Video playing successfully");
+        } catch (e) {
+          console.warn("Video play failed/interrupted, continuing anyway", e);
+        }
+      }
+      
+      // Wait for camera exposure to settle
+      await new Promise(r => setTimeout(r, 3000));
       
       const canvas = canvasRef.current;
       const video = videoRef.current;
-      canvas.getContext('2d').drawImage(video, 0, 0, 400, 300);
+      if (canvas && video) {
+        const ctx = canvas.getContext('2d');
+        // Clear and draw
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        console.log("Frame captured to canvas");
+      }
       
-      stream.getTracks().forEach(t => t.stop());
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        console.log("Camera tracks stopped");
+      }
       setIsCapturing(false);
 
-      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg'));
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.8));
+      if (!blob) throw new Error("Failed to create image blob");
+      
       const file = new File([blob], "visitor.jpg", { type: "image/jpeg" });
 
-      setRegStatus("Uploading Photo...");
+      console.log("Uploading visitor image...");
       const filePath = await uploadVisitorImage(file);
 
-      const m = toolResult.member_info || {};
-      const memberDetails = [
-        {
-          name: m.name || "",
-          unit_id: m.unit_id || "",
-          member_ids: m.member_ids || "",
-          building_unit: m.building_unit || m.buildingUnit || m.unit_id || "",
-          mobile_number: m.mobile_number || m.member_mobile_number || "",
-        }
-      ];
+      const memberDetails = [{
+        name: m.name || "",
+        unit_id: m.unit_id || "",
+        member_ids: m.member_ids || "",
+        building_unit: m.building_unit || m.unit_id || "",
+        mobile_number: m.mobile_number || m.member_mobile_number || "",
+      }];
 
-      setRegStatus("Creating Entry...");
       const visitorId = await createVisitorEntry({
-        visitor_name: toolResult.visitor_info.name,
-        visitor_mobile: toolResult.visitor_info.mobile,
+        visitor_name: v.name,
+        visitor_mobile: v.mobile,
         file_path: filePath,
-        coming_from: toolResult.visitor_info.coming_from,
-        purpose: toolResult.visitor_info.purpose
+        coming_from: v.coming_from || "Guest",
+        purpose: v.purpose
       });
 
-      setRegStatus("Finalizing Log...");
       const logData = await addVisitorLog({
         visitor_id: visitorId,
-        visitor_name: toolResult.visitor_info.name,
-        visitor_mobile: toolResult.visitor_info.mobile,
-        purpose: toolResult.visitor_info.purpose,
-        coming_from: toolResult.visitor_info.coming_from,
+        visitor_name: v.name,
+        visitor_mobile: v.mobile,
+        purpose: v.purpose,
+        coming_from: v.coming_from || "Guest",
         member_details: memberDetails
       });
 
-      setRegStatus("Notifying Member...");
       await sendFcmNotification({
         ...logData,
         visitor_id: visitorId,
-        visitor_name: toolResult.visitor_info.name,
-        visitor_mobile: toolResult.visitor_info.mobile,
+        visitor_name: v.name,
+        visitor_mobile: v.mobile,
         member_details: memberDetails
       });
 
-      setRegStatus("Registration Complete!");
-      setTimeout(() => setRegStatus(""), 3000);
+      showPopup("REGISTRATION COMPLETE!");
+
+      // Wait for assistant to finish the closing sentence then refresh
+      setTimeout(() => {
+        window.location.reload();
+      }, 8000);
       
     } catch (err) {
       console.error("Registration Error:", err);
-      const msg = typeof err.message === 'object' ? JSON.stringify(err.message) : err.message;
-      setRegStatus("Error: " + msg);
+      showPopup("ERROR DURING REGISTRATION");
       setIsCapturing(false);
-      
-      if (msg.includes('401') || msg.includes('Token')) {
-        localStorage.removeItem('authToken');
-        setAuthenticated(false);
-      }
     }
-  }, []);
+  }, [showPopup]);
 
   const handleToolResult = useCallback((toolName, result) => {
+    if (toolName === "find_member" && result.success) {
+      if (result.multiple) {
+        setSelectionData(result.data);
+        showPopup(`MULTIPLE RESIDENTS FOUND`);
+      } else {
+        const name = result.data?.name || result.name;
+        setVisitorData(prev => {
+          if (prev.residentName !== name) showPopup(`CONFIRMED: ${name}`);
+          return { ...prev, residentName: name };
+        });
+      }
+    }
+
+    if (toolName === "update_visitor_info" && result.success) {
+      const d = result.data;
+      setVisitorData(prev => {
+        if (d.visitor_name && prev.visitorName !== d.visitor_name) showPopup(`VISITOR: ${d.visitor_name}`);
+        if (d.visitor_mobile && prev.mobile !== d.visitor_mobile) showPopup(`PHONE RECORDED`);
+        if (d.purpose && prev.purpose !== d.purpose) showPopup(`PURPOSE: ${d.purpose}`);
+
+        return {
+          ...prev,
+          visitorName: d.visitor_name || prev.visitorName,
+          mobile: d.visitor_mobile || prev.mobile,
+          purpose: d.purpose || prev.purpose,
+          residentName: d.resident_name || prev.residentName
+        };
+      });
+    }
+
     if (toolName === "register_visitor" && result.success) {
       handleRegistration(result);
     }
-  }, [handleRegistration]);
+  }, [handleRegistration, showPopup]);
 
   const assistant = useAssistant(
     import.meta.env.VITE_GEMINI_API_KEY, 
     currentHeadRef, 
     handleToolResult
   );
+
+  const handleMemberSelect = (member) => {
+    setVisitorData(prev => ({ ...prev, residentName: member.name }));
+    setSelectionData(null);
+    showPopup(`SELECTED: ${member.name}`);
+  };
+
+  // --- 4. EFFECTS ---
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(new Date()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (assistant.active && currentHeadRef.current) {
+      setTimeout(() => {
+        currentHeadRef.current?.playGesture("handup", 3);
+      }, 2000);
+      // Removed automatic zoom-in (setView("head")) as requested
+    }
+    if (!assistant.active) {
+      setVisitorData({ residentName: "", visitorName: "", mobile: "", purpose: "" });
+      setSelectionData(null);
+      setPopups([]);
+    }
+  }, [assistant.active]);
 
   const handleInit = async (head) => {
     currentHeadRef.current = head;
@@ -146,67 +261,96 @@ function App() {
 
   return (
     <div className="app-container">
-      <header className="app-header">
-        <div className="header-left">
-          <h1>CyberOne Assistant</h1>
-        </div>
-        <div className="header-right">
-          <div className="status-indicator">Assistant: {assistant.status}</div>
-          <button className="btn-logout" onClick={handleLogout}>Logout</button>
-        </div>
-      </header>
+      {/* Layer 1: Universal Background */}
+      <div className="background-layer" />
 
-      <main className="app-main">
-        <div className="avatar-wrapper">
+      {/* Hidden Utility Elements */}
+      <canvas ref={canvasRef} width="640" height="480" style={{display: 'none'}} />
+
+      {/* Camera Preview Overlay */}
+      {isCapturing && (
+        <div className="camera-preview-overlay">
+          <div className="camera-header">VISITOR BIOMETRIC SCAN IN PROGRESS...</div>
+          <video ref={videoRef} autoPlay muted playsInline />
+          <div className="camera-scan-line" />
+        </div>
+      )}
+
+      {/* Layer 2: Avatar (Standing behind the reception table) */}
+      <div className="avatar-layer">
+        <div className="avatar-container">
           <Avatar 
             ref={avatarRef} 
             onInit={handleInit}
             avatarOptions={{ cameraView: "upper", lipsyncModules: ["en"] }}
           />
         </div>
+      </div>
 
-        <div className="conversation-container">
-          {assistant.transcript.map((msg) => (
-            <div key={msg.id} className={`transcript-bubble ${msg.role}`}>
-              <div className="transcript-text">
-                {msg.text}
-              </div>
+      {/* Waveform Overlay */}
+      <div className="waveform-overlay">
+        <Waveform analyser={assistant.analyser} active={assistant.active} />
+      </div>
+
+      {/* Event Popups */}
+      <div className="popups-container left">
+        {popups.filter(p => p.side === 'left').map(p => (
+          <div key={p.id} className="confirmation-popup" onClick={() => dismissPopup(p.id)}>
+            {p.text}
+          </div>
+        ))}
+      </div>
+
+      <div className="popups-container right">
+        {popups.filter(p => p.side === 'right').map(p => (
+          <div key={p.id} className="confirmation-popup" onClick={() => dismissPopup(p.id)}>
+            {p.text}
+          </div>
+        ))}
+      </div>
+
+      {/* Member Selection Overlay */}
+      {selectionData && (
+        <div className="selection-overlay">
+          <div className="selection-card">
+            <h3>SELECT RESIDENT</h3>
+            <div className="selection-list">
+              {selectionData.map((m, idx) => (
+                <button key={idx} className="selection-btn" onClick={() => handleMemberSelect(m)}>
+                  {m.name} (Unit {m.unit_id})
+                </button>
+              ))}
             </div>
-          ))}
+            <button className="btn-close-selection" onClick={() => setSelectionData(null)}>CANCEL</button>
+          </div>
         </div>
-        
-        {loading && <div className="overlay">Loading...</div>}
-        
-        {isCapturing && (
-          <div className="camera-overlay">
-            <video ref={videoRef} autoPlay playsInline width="400" height="300" />
-            <div className="capture-text">Capturing Photo...</div>
-          </div>
-        )}
-        
-        <canvas ref={canvasRef} width="400" height="300" style={{ display: 'none' }} />
-        
-        {regStatus && <div className="registration-status">{regStatus}</div>}
-      </main>
+      )}
 
+      {/* Footer Controls */}
       <footer className="app-footer">
-        <div className="footer-content">
-          <div className="control-section">
-            {!assistant.active ? (
-              <button className="btn-live start" onClick={assistant.start} disabled={loading}>
-                Start Assistant
-              </button>
-            ) : (
-              <button className="btn-live stop" onClick={assistant.stop}>
-                Stop Assistant
-              </button>
-            )}
-          </div>
-          <div className="volume-meter">
-            <div className="volume-bar" style={{ width: `${assistant.volume * 500}%` }}></div>
-          </div>
+        <div className="control-section">
+          {!assistant.active ? (
+            <button className="btn-live start" onClick={assistant.start} disabled={loading}>
+              START ASSISTANCE
+            </button>
+          ) : (
+            <button className="btn-live stop" onClick={assistant.stop}>
+              STOP ASSISTANCE
+            </button>
+          )}
+        </div>
+        <div className="volume-meter">
+          <div className="volume-bar" style={{ width: `${assistant.volume * 500}%` }}></div>
         </div>
       </footer>
+
+      {/* System Tray */}
+      <div className="system-tray">
+        <div className="tray-left">{currentTime.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+        <div className="tray-right">
+          <span>NETWORK: ACTIVE</span>
+        </div>
+      </div>
     </div>
   )
 }

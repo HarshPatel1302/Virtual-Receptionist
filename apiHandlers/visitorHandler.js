@@ -48,4 +48,12 @@ async function handleRegisterVisitor(params, session) {
   };
 }
 
-module.exports = { handleRegisterVisitor };
+async function handleUpdateVisitorInfo(params, session) {
+  // Simply return the params so the frontend can update its state
+  return {
+    success: true,
+    data: params
+  };
+}
+
+module.exports = { handleRegisterVisitor, handleUpdateVisitorInfo };

@@ -35,4 +35,3 @@ Last updated: 2026-04-10
 - Hardware: Using `mps` (Apple Silicon GPU) for diarization.
 - Environment: Requires `HF_TOKEN` for pyannote models.
 - Mock Mode: Auth and Visitor APIs redirected to localhost for safe branch testing.
-

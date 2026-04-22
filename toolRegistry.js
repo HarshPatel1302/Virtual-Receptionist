@@ -46,22 +46,31 @@ const TOOLS = [
     },
   },
 
-  // FUTURE APIS — add here following same pattern:
-  // {
-  //   name: "get_maintenance_dues",
-  //   description: "...",
-  //   parameters: { ... }
-  // },
-  // {
-  //   name: "get_visitor_log",
-  //   description: "...",
-  //   parameters: { ... }
-  // },
-  // {
-  //   name: "book_amenity",
-  //   description: "...",
-  //   parameters: { ... }
-  // }
+  {
+    name: "update_visitor_info",
+    description: "Update the visitor's information (name, mobile, or purpose) as it is being gathered during the conversation. Use this as soon as you learn any detail to update the UI.",
+    parameters: {
+      type: "object",
+      properties: {
+        visitor_name: {
+          type: "string",
+          description: "Full name of the visitor",
+        },
+        visitor_mobile: {
+          type: "string",
+          description: "10-digit mobile number",
+        },
+        purpose: {
+          type: "string",
+          description: "Purpose of visit",
+        },
+        resident_name: {
+          type: "string",
+          description: "Name of the resident being visited",
+        }
+      },
+    },
+  },
 ];
 
 module.exports = { TOOLS };

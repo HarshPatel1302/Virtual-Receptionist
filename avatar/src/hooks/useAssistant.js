@@ -6,6 +6,7 @@ export function useAssistant(apiKey, headRef, onToolResult) {
   const [status, setStatus] = useState("Disconnected");
   const [transcript, setTranscript] = useState([]); 
   const [volume, setVolume] = useState(0);
+  const [analyser, setAnalyser] = useState(null);
 
   const geminiWsRef = useRef(null);
   const appWsRef = useRef(null);
@@ -47,6 +48,7 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     if (headRef.current) headRef.current.streamStop();
     setActive(false);
     setStatus("Disconnected");
+    setAnalyser(null);
     isBotSpeakingRef.current = false;
   }, [headRef]);
 
@@ -83,7 +85,23 @@ export function useAssistant(apiKey, headRef, onToolResult) {
             input_audio_transcription: {},
             output_audio_transcription: {},
             system_instruction: {
-              parts: [{ text: "You are Priya, the CyberOne Assistant. Be professional and friendly." }]
+              parts: [{ text: `## IDENTITY
+You are Priya, the CyberOne Assistant—a professional and friendly virtual concierge.
+
+## GOAL
+Your goal is to assist visitors in registering themselves to visit residents of CyberOne society.
+
+## BEHAVIOR & RULES
+- Be professional and proactive.
+- **VISIT PURPOSE ROUTING (STRICT)**: You are ONLY authorized to process check-ins for "Meeting" or "Delivery". If the visitor states ANY other reason (e.g., browsing, questions, walking around), you must IMMEDIATELY stop and say exactly: "Please speak with our representative at the lobby desk." Do not call any tools in this case.
+- **REAL-TIME UPDATES**: For valid purposes, call 'update_visitor_info' as soon as you learn any detail.
+- **SEARCHING**: Use 'find_member' to verify residents.
+- **FINALIZATION**: Once you have all info (Visitor Name, 10-digit Mobile, Purpose, and verified Resident), call 'register_visitor'.
+
+## CONVERSATION CLOSURE
+- Once 'register_visitor' is called and complete, you must conclude the interaction by stating exactly:
+"Please wait in the lobby till we are notifying admins and you will receive confirmation on your device."
+- DO NOT add any conversational filler, pleasantries, or extra words after this sentence.` }]
             },
             tools: [{ function_declarations: toolsRef.current }]
           }
@@ -104,10 +122,6 @@ export function useAssistant(apiKey, headRef, onToolResult) {
           setStatus("Ready");
           setActive(true);
 
-          // CRITICAL: streamStart is async (loads playback worklet).
-          // Must await it before sending the greeting, otherwise Gemini's
-          // audio response arrives before the streaming pipeline is ready
-          // and audio is silently dropped.
           if (headRef.current) {
             try {
               console.log("[useAssistant] Awaiting avatar streamStart...");
@@ -146,7 +160,6 @@ export function useAssistant(apiKey, headRef, onToolResult) {
           isBotSpeakingRef.current = true;
           for (const part of data.serverContent.modelTurn.parts) {
             if (part.inlineData?.mimeType?.startsWith("audio/")) {
-              console.log("[useAssistant] Received audio chunk:", part.inlineData.mimeType);
               const audioData = AudioProcessor_base64ToUint8Array(part.inlineData.data);
               if (headRef.current) headRef.current.streamAudio({ audio: audioData });
             }
@@ -243,6 +256,10 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     const workletNode = new AudioWorkletNode(audioContextRef.current, "audio-processor");
     workletNodeRef.current = workletNode;
 
+    const newAnalyser = audioContextRef.current.createAnalyser();
+    newAnalyser.fftSize = 256;
+    setAnalyser(newAnalyser);
+
     workletNode.port.onmessage = (event) => {
       if (event.data.type === "volume") setVolume(event.data.volume);
       if (event.data.type === "audio") {
@@ -271,17 +288,19 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     try {
       setStatus("Connecting...");
       setTranscript([]);
-      console.log("[useAssistant] Starting connections...");
+
+      if (headRef.current && headRef.current.audioCtx && headRef.current.audioCtx.state === 'suspended') {
+        await headRef.current.audioCtx.resume();
+      }
+
       await Promise.all([connectToGemini(), connectToAppServer()]);
-      console.log("[useAssistant] Both connections established. Starting microphone...");
       await startMicrophone();
-      console.log("[useAssistant] Microphone started. Assistant is live.");
     } catch (err) {
       console.error("[useAssistant] Start failed:", err);
       setStatus("Error: " + (err.message || "Connection failed"));
       stop();
     }
-  }, [connectToGemini, connectToAppServer, startMicrophone, stop]);
+  }, [connectToGemini, connectToAppServer, startMicrophone, stop, headRef]);
 
   const AudioProcessor_base64ToUint8Array = (base64) => {
     const binaryString = window.atob(base64);
@@ -290,6 +309,14 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     return bytes;
   };
 
-  return { start, stop, status, transcript, volume, active, sessionId: sessionIdRef.current };
+  return { 
+    start, 
+    stop, 
+    status, 
+    transcript, 
+    volume, 
+    active, 
+    sessionId: sessionIdRef.current,
+    analyser
+  };
 }
-

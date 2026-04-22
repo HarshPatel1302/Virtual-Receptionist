@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 
 export default function Login({ onLoginSuccess }) {
   const [authBaseUrl, setAuthBaseUrl] = useState(localStorage.getItem('authBaseUrl') || 'https://societybackend.cubeone.in/api');
@@ -17,28 +17,36 @@ export default function Login({ onLoginSuccess }) {
     localStorage.setItem('visitorBaseUrl', visitorBaseUrl);
 
     try {
-      const url = new URL('login', authBaseUrl.replace(/\/+$/, "") + "/").toString();
+      const baseUrlClean = authBaseUrl.replace(/\/+$/, "");
+      const url = `${baseUrlClean}/login`;
+
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        headers: { 
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify({ 
+          username: username.trim(), 
+          password: password.trim() 
+        }),
       });
 
       const data = await res.json();
 
-      if (res.ok && (data.success || data.status_code === 200)) {
+      if (res.ok && (data.success || data.status_code === 200 || data.data?.access_token)) {
         const token = data.token || data.data?.access_token || data.access_token;
         if (token) {
           localStorage.setItem('authToken', token);
           onLoginSuccess();
         } else {
-          setError('Token not found in response.');
+          setError('Authentication successful, but no token was returned.');
         }
       } else {
-        setError(data.message || 'Invalid username or password');
+        setError(data.message || data.error || 'Invalid username or password');
       }
     } catch (err) {
-      setError('Connection error. Please check your Auth Base URL.');
+      setError('Connection error. Please verify your Auth Base URL.');
     } finally {
       setLoading(false);
     }
@@ -75,12 +83,12 @@ export default function Login({ onLoginSuccess }) {
 
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="input-group" style={{ flex: 1 }}>
-              <label>Username</label>
+              <label>Username / Mobile</label>
               <input 
                 type="text" 
                 value={username} 
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Username"
+                placeholder="91xxxxxxxxxx"
                 required
               />
             </div>
@@ -91,7 +99,7 @@ export default function Login({ onLoginSuccess }) {
                 type="password" 
                 value={password} 
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
+                placeholder="••••••••"
                 required
               />
             </div>

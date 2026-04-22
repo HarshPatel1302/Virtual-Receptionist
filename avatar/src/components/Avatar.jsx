@@ -14,6 +14,7 @@ const Avatar = forwardRef(({ avatarOptions = {}, onInit = null }, ref) => {
     playPose: (name, dur) => headRef.current?.playPose(name, dur),
     playAnimation: (url, opt) => headRef.current?.playAnimation(url, opt),
     showAvatar: (avatar) => headRef.current?.showAvatar(avatar),
+    setView: (view, opt) => headRef.current?.setView(view, opt),
   }));
 
   useEffect(() => {
