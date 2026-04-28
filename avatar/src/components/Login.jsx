@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
 
 export default function Login({ onLoginSuccess }) {
-  const [authBaseUrl, setAuthBaseUrl] = useState(localStorage.getItem('authBaseUrl') || 'https://societybackend.cubeone.in/api');
-  const [visitorBaseUrl, setVisitorBaseUrl] = useState(localStorage.getItem('visitorBaseUrl') || 'https://stggateapi.cubeone.in/api');
+  const defaultAuthBaseUrl = import.meta.env.DEV ? '/auth-api' : 'https://societybackend.cubeone.in/api';
+  const defaultVisitorBaseUrl = import.meta.env.DEV ? '/visitor-api' : 'https://stggateapi.cubeone.in/api';
+  const storedAuthBaseUrl = localStorage.getItem('authBaseUrl');
+  const storedVisitorBaseUrl = localStorage.getItem('visitorBaseUrl');
+  const [authBaseUrl, setAuthBaseUrl] = useState(
+    import.meta.env.DEV && storedAuthBaseUrl === '/api' ? defaultAuthBaseUrl : (storedAuthBaseUrl || defaultAuthBaseUrl)
+  );
+  const [visitorBaseUrl, setVisitorBaseUrl] = useState(
+    import.meta.env.DEV && storedVisitorBaseUrl === '/api' ? defaultVisitorBaseUrl : (storedVisitorBaseUrl || defaultVisitorBaseUrl)
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -17,6 +25,8 @@ export default function Login({ onLoginSuccess }) {
     localStorage.setItem('visitorBaseUrl', visitorBaseUrl);
 
     try {
+      const cleanUsername = username.trim();
+
       const baseUrlClean = authBaseUrl.replace(/\/+$/, "");
       const url = `${baseUrlClean}/login`;
 
@@ -27,7 +37,7 @@ export default function Login({ onLoginSuccess }) {
           'Accept': 'application/json'
         },
         body: JSON.stringify({ 
-          username: username.trim(), 
+          username: cleanUsername, 
           password: password.trim() 
         }),
       });
@@ -36,8 +46,11 @@ export default function Login({ onLoginSuccess }) {
 
       if (res.ok && (data.success || data.status_code === 200 || data.data?.access_token)) {
         const token = data.token || data.data?.access_token || data.access_token;
+        const companyId = data.company_id || data.data?.company_id || "412";
+        
         if (token) {
           localStorage.setItem('authToken', token);
+          localStorage.setItem('companyId', String(companyId));
           onLoginSuccess();
         } else {
           setError('Authentication successful, but no token was returned.');

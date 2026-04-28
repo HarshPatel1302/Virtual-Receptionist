@@ -107,13 +107,11 @@ function App() {
       }
       setIsCapturing(false);
 
-      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.8));
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.9));
       if (!blob) throw new Error("Failed to create image blob");
       
-      const file = new File([blob], "visitor.jpg", { type: "image/jpeg" });
-
-      console.log("Uploading visitor image...");
-      const filePath = await uploadVisitorImage(file);
+      console.log("Uploading visitor image (size:", blob.size, ")...");
+      const filePath = await uploadVisitorImage(blob, v.mobile);
 
       const memberDetails = [{
         name: m.name || "",
@@ -223,6 +221,16 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const handleAuthExpired = () => {
+      assistant.stop();
+      setAuthenticated(false);
+    };
+
+    window.addEventListener("auth:expired", handleAuthExpired);
+    return () => window.removeEventListener("auth:expired", handleAuthExpired);
+  }, [assistant.stop]);
+
+  useEffect(() => {
     if (assistant.active && currentHeadRef.current) {
       setTimeout(() => {
         currentHeadRef.current?.playGesture("handup", 3);
@@ -258,6 +266,7 @@ function App() {
   const handleLogout = () => {
     assistant.stop();
     localStorage.removeItem('authToken');
+    localStorage.removeItem('companyId');
     setAuthenticated(false);
   };
 

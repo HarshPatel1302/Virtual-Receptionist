@@ -12,6 +12,21 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '/auth-api': {
+        target: 'https://societybackend.cubeone.in',
+        changeOrigin: true,
+        secure: false
+      },
+      '/visitor-api': {
+        target: 'https://stggateapi.cubeone.in',
+        changeOrigin: true,
+        secure: false
+      },
+      '/api/v1': {
+        target: 'https://meetservice.cubeone.in',
+        changeOrigin: true,
+        secure: false
+      },
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true

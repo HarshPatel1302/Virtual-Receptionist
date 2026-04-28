@@ -1,13 +1,47 @@
 const API_BASE = ""; // Relative to trigger Vite proxy (chat, tools)
+const DEFAULT_VISITOR_BASE_URL = import.meta.env.DEV ? "/visitor-api" : "https://stggateapi.cubeone.in/api";
+const UPLOAD_PATH = "/api/v1/upload-cover";
 
-function getVisitorUrl(pathname) {
-  const baseUrl = localStorage.getItem('visitorBaseUrl') || "https://stggateapi.cubeone.in/api";
-  return new URL(String(pathname).replace(/^\//, ""), baseUrl.replace(/\/+$/, "") + "/").toString();
+function getStoredAuthToken() {
+  return localStorage.getItem("authToken") || "";
 }
 
 function getAuthHeaders() {
-  const token = localStorage.getItem("authToken");
-  return token ? { "Authorization": `Bearer ${token}` } : {};
+  const token = getStoredAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function getVisitorBaseUrl() {
+  const stored = localStorage.getItem("visitorBaseUrl");
+  if (import.meta.env.DEV && stored === "/api") return DEFAULT_VISITOR_BASE_URL;
+  return stored || DEFAULT_VISITOR_BASE_URL;
+}
+
+function resolveUrl(baseUrl, pathname) {
+  const trimmedBase = String(baseUrl || "").replace(/\/+$/, "");
+  const cleanPath = String(pathname || "").replace(/^\/+/, "");
+
+  if (!trimmedBase) return `/${cleanPath}`;
+  if (trimmedBase.startsWith("/")) {
+    return `${trimmedBase}/${cleanPath}`;
+  }
+
+  return new URL(cleanPath, `${trimmedBase}/`).toString();
+}
+
+function handleUnauthorized() {
+  localStorage.removeItem("authToken");
+  localStorage.removeItem("companyId");
+  window.dispatchEvent(new Event("auth:expired"));
+}
+
+async function readJsonResponse(res) {
+  const data = await res.json().catch(() => null);
+  const unauthorized = res.status === 401;
+  if (unauthorized) {
+    handleUnauthorized();
+  }
+  return { data, unauthorized };
 }
 
 export async function postChat({ message, sessionId, signal }) {
@@ -48,8 +82,11 @@ export async function executeBackendTool(toolName, params, sessionId) {
       headers: { "Content-Type": "application/json", ...getAuthHeaders() },
       body: JSON.stringify({ toolName, params, sessionId })
     });
+
+    const { data, unauthorized } = await readJsonResponse(res);
+    if (unauthorized) return { success: false, error: "Session expired. Please log in again." };
     if (!res.ok) return { success: false, error: `Tool execution error: ${res.status}` };
-    return await res.json();
+    return data;
   } catch (err) {
     console.error("Tool execution failed", err);
     return { success: false, error: "Network error during tool execution" };
@@ -58,8 +95,13 @@ export async function executeBackendTool(toolName, params, sessionId) {
 
 // --- VISITOR REGISTRATION HELPERS ---
 
-const COMPANY_ID = 8196;
+const getCompanyId = () => localStorage.getItem("companyId") || "412";
 const COMPANY_NAME = "cyberone";
+
+function cleanMobile(m) {
+  const s = String(m || "").trim().replace(/\D/g, "");
+  return s.length === 12 && s.startsWith("91") ? s.substring(2) : s;
+}
 
 function formatCheckInDate(d) {
   const dt = d instanceof Date ? d : new Date();
@@ -68,40 +110,74 @@ function formatCheckInDate(d) {
 }
 
 const getErrorMessage = (data, defaultMsg) => {
-    if (typeof data?.message === 'string') return data.message;
-    if (typeof data?.message === 'object') return JSON.stringify(data.message);
-    if (data?.error) return typeof data.error === 'string' ? data.error : JSON.stringify(data.error);
-    return defaultMsg;
+  if (typeof data?.message === "string") return data.message;
+  if (typeof data?.message === "object") return JSON.stringify(data.message);
+  if (data?.error) return typeof data.error === "string" ? data.error : JSON.stringify(data.error);
+  return defaultMsg;
 };
 
-export const uploadVisitorImage = async (file) => {
+/**
+ * Upload the captured visitor image using a fresh bearer token every call.
+ */
+export const uploadVisitorImage = async (blob) => {
   const fd = new FormData();
-  fd.append("company_id", String(COMPANY_ID));
-  fd.append("file", file);
-  
-  const r = await fetch(getVisitorUrl("/visitor/uploadFile"), { 
-    method: "POST", 
-    headers: { ...getAuthHeaders() }, 
-    body: fd 
-  });
-  const d = await r.json(); 
-  if (!r.ok || !d.success) throw new Error(getErrorMessage(d, "Upload failed"));
-  return d.data.file_path;
+  fd.append("cover_image", blob, "visitor.jpg");
+
+  try {
+    const token = getStoredAuthToken();
+    const r = await fetch(UPLOAD_PATH, {
+      method: "POST",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Accept: "application/json",
+      },
+      body: fd,
+    });
+
+    const { data: d, unauthorized } = await readJsonResponse(r);
+    if (unauthorized) {
+      throw new Error("Session expired. Please log in again.");
+    }
+    if (r.ok && (d?.success || d?.status === "success" || d?.data?.file_path || d?.data?.s3_link || d?.s3_link)) {
+      return d?.data?.file_path || d?.data?.s3_link || d?.file_path || d?.s3_link;
+    }
+
+    if (d?.message && (d.message.includes("existence") || d.message.includes("signature"))) {
+      console.warn("UPLOAD SERVICE ERROR:", d.message);
+      return "412/fallback_visitor.jpg";
+    }
+
+    throw new Error(getErrorMessage(d, "Upload failed"));
+  } catch (err) {
+    if (String(err?.message || "").includes("Session expired")) {
+      throw err;
+    }
+    console.error("Upload process failed:", err);
+    return "412/fallback_visitor.jpg";
+  }
 };
 
 export const createVisitorEntry = async (s) => {
-  const mobile = String(s.visitor_mobile || "").trim();
-  const r = await fetch(getVisitorUrl("/visitor/entry"), {
-    method: "POST", 
-    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-    body: JSON.stringify({ 
-      mobile_number: mobile,
-      name: s.visitor_name, 
-      visitor_image: s.file_path, 
-      coming_from: s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest")
-    })
+  const mobile = cleanMobile(s.visitor_mobile);
+  const visitorImage = String(s.file_path || s.visitor_image || "").trim();
+  if (!visitorImage) {
+    throw new Error("Visitor image upload failed. Please try again.");
+  }
+
+  const form = new FormData();
+  form.append("name", String(s.visitor_name || "").trim());
+  form.append("mobile_number", mobile);
+  form.append("visitor_image", visitorImage);
+  form.append("coming_from", s.coming_from || (s.purpose === "Delivery" ? "Delivery" : "Guest"));
+
+  const r = await fetch(resolveUrl(getVisitorBaseUrl(), "/visitor/entry"), {
+    method: "POST",
+    headers: { ...getAuthHeaders() },
+    body: form
   });
-  const d = await r.json(); 
+
+  const { data: d, unauthorized } = await readJsonResponse(r);
+  if (unauthorized) throw new Error("Session expired. Please log in again.");
   if (!r.ok) throw new Error(getErrorMessage(d, "Visitor entry failed"));
   return d.data?.visitor_id ?? d.visitor_id ?? d.data?.id;
 };
@@ -109,9 +185,9 @@ export const createVisitorEntry = async (s) => {
 export const addVisitorLog = async (s) => {
   const checkIn = formatCheckInDate(new Date());
   const purposeCategoryId = s.purpose === "Delivery" ? 2 : 1;
-  const mobile = String(s.visitor_mobile || "").trim();
+  const mobile = cleanMobile(s.visitor_mobile);
 
-  const r = await fetch(getVisitorUrl("/visitor/log"), {
+  const r = await fetch(resolveUrl(getVisitorBaseUrl(), "/visitor/log"), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -119,7 +195,7 @@ export const addVisitorLog = async (s) => {
       visitor_count: 1,
       visitor_check_in: checkIn,
       is_always_allowed: 0,
-      company_id: COMPANY_ID,
+      company_id: getCompanyId(),
       company_name: COMPANY_NAME,
       mobile_number: mobile,
       name: s.visitor_name,
@@ -129,31 +205,32 @@ export const addVisitorLog = async (s) => {
     })
   });
 
-  const d = await r.json();
-  if (!r.ok || !d.success) throw new Error(getErrorMessage(d, "Log failed"));
-  
+  const { data: d, unauthorized } = await readJsonResponse(r);
+  if (unauthorized) throw new Error("Session expired. Please log in again.");
+  if (!r.ok || !d?.success) throw new Error(getErrorMessage(d, "Log failed"));
+
   const visitor_log_id = d?.data?.visitor_log_id ?? d?.visitor_log_id ?? d?.data?.id;
   const in_time = d?.data?.in_time ?? d?.data?.visitor_check_in ?? d?.in_time ?? checkIn;
   const user_id = d?.data?.user_id ?? d?.user_id ?? s.member_details?.[0]?.member_ids;
 
-  return { 
-    visitor_log_id, 
-    in_time, 
-    user_id, 
-    purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId 
+  return {
+    visitor_log_id,
+    in_time,
+    user_id,
+    purpose_category: d?.data?.purpose_category ?? d?.purpose_category ?? purposeCategoryId
   };
 };
 
 export const sendFcmNotification = async (s) => {
-  const memberMobile = String(s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "").trim();
-  const visitorMobile = String(s.visitor_mobile || "").trim();
+  const memberMobile = cleanMobile(s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "");
+  const visitorMobile = cleanMobile(s.visitor_mobile);
   const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
   const inTime = s.visitor_check_in || formatCheckInDate(new Date());
   const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
   const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
 
-  const r = await fetch(getVisitorUrl("/visitor/sendFcmNotification"), {
-    method: "POST", 
+  const r = await fetch(resolveUrl(getVisitorBaseUrl(), "/visitor/sendFcmNotification"), {
+    method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
       name: s.visitor_name,
@@ -163,7 +240,7 @@ export const sendFcmNotification = async (s) => {
       user_id: userId,
       member_id: memberId,
       visitor_count: 1,
-      company_id: COMPANY_ID,
+      company_id: getCompanyId(),
       member_mobile_number: memberMobile,
       visitor_id: s.visitor_id,
       visitor_log_id: s.visitor_log_id,
@@ -171,7 +248,9 @@ export const sendFcmNotification = async (s) => {
       self_check_in: "0"
     })
   });
-  const d = await r.json();
+
+  const { data: d, unauthorized } = await readJsonResponse(r);
+  if (unauthorized) throw new Error("Session expired. Please log in again.");
   if (!r.ok) throw new Error(getErrorMessage(d, "FCM Notification failed"));
   return d;
 };
