@@ -1,6 +1,6 @@
-const { findMemberById } = require("../memberIndex");
+const { findMemberById } = require("../src/memberIndex");
 
-async function handleRegisterVisitor(params, session) {
+async function handleRegisterVisitor(params, session, sessionStore) {
   const { visitor_name, visitor_mobile, coming_from, purpose, member_id } = params;
 
   const numStr = String(visitor_mobile);
@@ -27,10 +27,43 @@ async function handleRegisterVisitor(params, session) {
     };
   }
 
+  // --- REDIS LOGGING (24-HOUR TTL) ---
+  const visitorLogId = `vlog_${Date.now()}`;
+  const logRecord = {
+    visitor_log_id: visitorLogId,
+    visitor_name,
+    visitor_mobile,
+    purpose,
+    coming_from: coming_from || (purpose === "Delivery" ? "Delivery" : "Guest"),
+    member_details: member,
+    timestamp: new Date().toISOString()
+  };
+
+  if (sessionStore && sessionStore.isConnected) {
+    try {
+      const TTL_24H = 24 * 60 * 60;
+      const logKey = `logs:visitor:${visitorLogId}`;
+      const setKey = `logs:visitors:today`;
+
+      // 1. Save individual log entry
+      await sessionStore.client.set(logKey, JSON.stringify(logRecord), { EX: TTL_24H });
+      
+      // 2. Add to today's set
+      await sessionStore.client.sAdd(setKey, logKey);
+      await sessionStore.client.expire(setKey, TTL_24H);
+
+      console.log(`[VisitorLog] Registration recorded in Redis: ${visitorLogId}`);
+    } catch (err) {
+      console.warn("[VisitorLog] Redis logging failed:", err.message);
+    }
+  } else {
+    console.warn("[VisitorLog] Redis not connected, log not saved.");
+  }
+
   // Store visitor info in session for the frontend flow
   session.visitor_name = visitor_name;
   session.visitor_mobile = visitor_mobile;
-  session.coming_from = coming_from || (purpose === "Delivery" ? "Delivery" : "Guest");
+  session.coming_from = logRecord.coming_from;
   session.purpose = purpose;
   session.member_details = [member];
 

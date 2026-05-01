@@ -70,7 +70,20 @@ const authenticateToken = (req, res, next) => {
 async function createApp(options = {}) {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
-  app.use(express.static(path.join(__dirname, "public")));
+  
+  // Serve production frontend
+  const frontendDir = fs.existsSync(path.join(__dirname, "../../frontend")) ? "frontend" : "avatar";
+  const distPath = path.join(__dirname, "../../", frontendDir, "dist");
+  
+  if (fs.existsSync(distPath)) {
+    console.log(`[Server] Serving production frontend from ${distPath}`);
+    app.use(express.static(distPath));
+  } else {
+    console.warn(`[Server] Production frontend not found at ${distPath}. Run 'npm run build' first.`);
+  }
+
+  // Also serve root public for uploads
+  app.use(express.static(path.join(__dirname, "../../public")));
 
   const sessionStore = new SessionStore({
     redisUrl: process.env.REDIS_URL,
@@ -78,7 +91,7 @@ async function createApp(options = {}) {
   });
   await sessionStore.connect();
 
-  const visitorLogsPath = options.visitorLogsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "visitor_logs.json"));
+  const visitorLogsPath = options.visitorLogsPath || (process.env.NODE_ENV === "test" ? null : path.join(__dirname, "../../visitor_logs.json"));
   const visitorLogStore = new VisitorLogStore({ filePath: visitorLogsPath });
   if (visitorLogsPath) await visitorLogStore.load();
   const greetings = new Set(["hi", "hello", "hey", "help", "start"]);
@@ -113,7 +126,7 @@ async function createApp(options = {}) {
     try {
       const body = req.body && typeof req.body === "object" ? req.body : {};
 
-      // Creation flow (used by the frontend registration pipeline)
+      // Creation flow
       if (body.visitor_id != null || body.visitor_check_in != null || body.member_details != null) {
         const visitorId = body.visitor_id;
         const mobileNumber = pickMobileNumber(body);
@@ -161,7 +174,7 @@ async function createApp(options = {}) {
         });
       }
 
-      // Lookup flow (backwards compatible)
+      // Lookup flow
       const mobile = pickMobileNumber(body) || String(req.query.mobile || "").trim();
       if (!mobile) {
         return res.status(400).json({ success: false, message: "mobile is required" });
@@ -183,23 +196,60 @@ async function createApp(options = {}) {
     return res.json({ success: true, message: "Member has been notified. Please wait for approval." });
   }
 
+  const REDIS_MEMBER_KEY = "registry:members:final";
   const memberDataPath = options.memberDataPath || path.join(__dirname, "member_details.json");
   let searchableCount = 0;
 
+  /**
+   * Synchronizes member data from JSON to Redis (Stationary Seeding).
+   */
+  async function syncMembersToRedis(data) {
+    if (!sessionStore.isConnected) return;
+    try {
+      console.log(`[RedisSync] Seeding ${data?.member_details?.length || 0} members to Redis...`);
+      await sessionStore.client.set(REDIS_MEMBER_KEY, JSON.stringify(data));
+      console.log("[RedisSync] Seeding complete.");
+    } catch (err) {
+      console.error("[RedisSync] Failed to seed Redis:", err.message);
+    }
+  }
+
   async function reloadMemberData() {
     let data;
-    if (options.data && !options.forceReloadFromFile) {
-      data = options.data;
-    } else {
+
+    // 1. Try to fetch from Redis first
+    if (sessionStore.isConnected) {
       try {
-        const content = await fs.promises.readFile(memberDataPath, "utf8");
-        data = JSON.parse(content);
+        const cached = await sessionStore.client.get(REDIS_MEMBER_KEY);
+        if (cached) {
+          console.log("[MemberRegistry] Loading stationary data from Redis.");
+          data = JSON.parse(cached);
+        }
       } catch (err) {
-        console.error("Failed to load member data:", err);
-        data = [];
+        console.warn("[MemberRegistry] Redis lookup failed, falling back:", err.message);
       }
     }
-    const expanded = expandMembers(data);
+
+    // 2. If Redis is empty or disconnected, use JSON
+    if (!data) {
+      if (options.data && !options.forceReloadFromFile) {
+        data = options.data;
+      } else if (fs.existsSync(memberDataPath)) {
+        try {
+          console.log(`[MemberRegistry] Reading baseline from ${memberDataPath}`);
+          const content = await fs.promises.readFile(memberDataPath, "utf8");
+          data = JSON.parse(content);
+          await syncMembersToRedis(data);
+        } catch (err) {
+          console.error("[MemberRegistry] Failed to parse baseline file:", err);
+        }
+      } else {
+        console.warn("[MemberRegistry] No baseline file or Redis cache found. Waiting for Admin API.");
+      }
+    }
+
+    const finalData = data || { member_details: [] };
+    const expanded = expandMembers(finalData);
     buildIndex(expanded);
     searchableCount = expanded.length;
     return searchableCount;
@@ -267,9 +317,53 @@ async function createApp(options = {}) {
     if (!req.file) return res.status(400).json({ success: false, message: "No file" });
     res.json({ success: true, data: { file_path: `/uploads/${req.file.filename}` } });
   });
+
+  // Support for the modern UI's specific upload path and field name
+  app.post("/api/v1/upload-cover", upload.single("cover_image"), (req, res) => {
+    if (!req.file) return res.status(400).json({ success: false, message: "No file provided" });
+    console.log(`[Server] Image uploaded: ${req.file.filename}`);
+    res.json({ 
+      success: true, 
+      status: "success",
+      data: { file_path: `/uploads/${req.file.filename}` } 
+    });
+  });
+
   apiRouter.post("/visitor/entry", handleEntry);
   apiRouter.post("/visitor/log", handleLog);
   apiRouter.post("/visitor/sendFcmNotification", handleFcm);
+
+  apiRouter.get("/visitor/logs", async (req, res) => {
+    if (!sessionStore.isConnected) {
+      return res.status(503).json({ success: false, message: "Redis storage not available." });
+    }
+
+    try {
+      const setKey = "logs:visitors:today";
+      const logKeys = await sessionStore.client.sMembers(setKey);
+
+      if (!logKeys || logKeys.length === 0) {
+        return res.json({ success: true, count: 0, logs: [] });
+      }
+
+      // Fetch all logs in one go
+      const rawLogs = await sessionStore.client.mGet(logKeys);
+      
+      const parsedLogs = rawLogs
+        .filter(val => val !== null) // Filter out any that expired
+        .map(val => JSON.parse(val))
+        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)); // Most recent first
+
+      res.json({
+        success: true,
+        count: parsedLogs.length,
+        logs: parsedLogs
+      });
+    } catch (err) {
+      console.error("[LogReader] Failed to fetch logs:", err);
+      res.status(500).json({ success: false, message: "Failed to retrieve visitor logs." });
+    }
+  });
 
   app.use("/api", apiRouter);
 
@@ -334,7 +428,7 @@ async function createApp(options = {}) {
 
     const session = await sessionStore.get(sessionId);
 
-    const result = await executeTool(toolName, params, session);
+    const result = await executeTool(toolName, params, session, sessionStore);
     await sessionStore.markModified(sessionId);
     res.json(result);
   });
@@ -345,8 +439,39 @@ async function createApp(options = {}) {
 
   app.post("/reload-data", authenticateToken, async (req, res) => {
     try {
-      const count = await reloadMemberData();
-      res.json({ success: true, totalMembers: count, message: "Member data reloaded successfully." });
+      console.log("[Admin] Manual data reload requested.");
+      
+      let data;
+      // If a payload is provided in the body, use that as the new stationary source
+      if (req.body && req.body.member_details) {
+        data = req.body;
+        await syncMembersToRedis(data);
+      } else {
+        // Otherwise try to reload from the baseline file if it still exists
+        if (fs.existsSync(memberDataPath)) {
+          const content = await fs.promises.readFile(memberDataPath, "utf8");
+          data = JSON.parse(content);
+          await syncMembersToRedis(data);
+        } else {
+          // If no file and no body, just refresh the index from what's ALREADY in Redis
+          const cached = await sessionStore.client.get(REDIS_MEMBER_KEY);
+          if (cached) data = JSON.parse(cached);
+        }
+      }
+
+      if (!data) {
+        return res.status(404).json({ success: false, message: "No data source found to reload." });
+      }
+
+      const expanded = expandMembers(data);
+      buildIndex(expanded);
+      searchableCount = expanded.length;
+
+      res.json({ 
+        success: true, 
+        totalMembers: searchableCount, 
+        message: "Stationary data reloaded and Redis synced." 
+      });
     } catch (err) {
       console.error("Reload failed:", err);
       res.status(500).json({ success: false, message: "Failed to reload member data." });
@@ -406,30 +531,17 @@ function createVoiceWss(options = {}) {
     let filterWs = null;
     let decoder = null;
 
-    // --- CONNECT TO PYTHON DIARIZATION FILTER (Per-Session) ---
+    // --- DIARIZATION BYPASSED (Heavy Model Removal) ---
     function connectToFilter() {
-      filterWs = new WebSocket(filterUrl);
-      filterWs.on("open", () => {
-        console.log(`[Session: ${currentSessionId}] Connected to Python Filter`);
-      });
-      filterWs.on("message", (msg) => {
-        try {
-          // Forward DIARIZATION STATUS to Browser (Small JSON)
-          // Browser uses this to decide if it should send audio to Gemini
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(msg);
-          }
-
-          const data = JSON.parse(msg);
-          if (data.type === "speaker_status") {
-            isPrimaryActive = data.is_primary;
-          }
-        } catch (e) { }
-      });
-      filterWs.on("error", (err) => console.warn("Filter error:", err.message));
-      filterWs.on("close", () => {
-        console.log(`[Session: ${currentSessionId}] Filter disconnected`);
-      });
+      console.log(`[Session: ${currentSessionId}] Diarization filter bypassed (always primary)`);
+      // Simulating the 'speaker_status' message that used to come from Python
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: "speaker_status",
+          is_primary: true,
+          speaker: "ALWAYS_PRIMARY"
+        }));
+      }
     }
     connectToFilter();
 

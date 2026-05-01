@@ -116,7 +116,8 @@ function App() {
       const memberDetails = [{
         name: m.name || "",
         unit_id: m.unit_id || "",
-        member_ids: m.member_ids || "",
+        member_id: m.member_id || m.member_ids || "",
+        member_ids: m.member_ids || m.member_id || "",
         building_unit: m.building_unit || m.unit_id || "",
         mobile_number: m.mobile_number || m.member_mobile_number || "",
       }];

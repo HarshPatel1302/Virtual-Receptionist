@@ -42,14 +42,41 @@ export function useAssistant(apiKey, headRef, onToolResult) {
   };
 
   const stop = useCallback(() => {
-    if (geminiWsRef.current) geminiWsRef.current.close();
-    if (appWsRef.current) appWsRef.current.close();
-    if (audioContextRef.current) audioContextRef.current.close();
-    if (headRef.current) headRef.current.streamStop();
+    console.log("[useAssistant] Stopping assistant and cleaning up...");
+    
+    if (geminiWsRef.current) {
+      geminiWsRef.current.onclose = null; // Prevent trigger onclose logic
+      geminiWsRef.current.close();
+      geminiWsRef.current = null;
+    }
+    
+    if (appWsRef.current) {
+      appWsRef.current.close();
+      appWsRef.current = null;
+    }
+    
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+      audioContextRef.current = null;
+    }
+    
+    if (workletNodeRef.current) {
+      workletNodeRef.current = null;
+    }
+
+    if (headRef.current) {
+      headRef.current.streamStop();
+    }
+
     setActive(false);
     setStatus("Disconnected");
     setAnalyser(null);
+    setVolume(0);
     isBotSpeakingRef.current = false;
+    hasInterruptedRef.current = false;
+    
+    // Generate fresh sessionId for next restart
+    sessionIdRef.current = "v-" + Math.random().toString(36).substring(2, 9);
   }, [headRef]);
 
   const triggerInterruption = useCallback(() => {
@@ -93,11 +120,9 @@ Your goal is to assist visitors in registering themselves to visit residents of 
 
 ## BEHAVIOR & RULES
 - Be professional and proactive.
-- **VISIT PURPOSE ROUTING**: You are authorized to process check-ins for purposes related to **Meetings** (which includes Interviews, Appointments, or Business discussions) and **Deliveries** (which includes Couriers, Packages, or Food). 
-- If the visitor's purpose is clearly unrelated to these two categories (e.g., they are just browsing, have a general question, or are wandering), you must immediately say exactly: "Please speak with our representative at the lobby desk." Do not call any tools in these cases.
-- Use your judgment: an "Interview" is a form of "Meeting" and should be allowed.
-- **REAL-TIME UPDATES**: For valid purposes, call 'update_visitor_info' as soon as you learn any detail.
-- **SEARCHING**: Use 'find_member' to verify residents. If multiple are found, ask the visitor to clarify. Once they clarify via speech, verbally confirm the selection (e.g., "Thank you, I've noted you are visiting [Name]") and call 'update_visitor_info' to clear the ambiguity.
+- **AMBIGUITY HANDLING**: If the search tool returns multiple similar names, DO NOT guess. Instead, list the names clearly and ask the visitor: "I found a few similar names: [Name 1] and [Name 2]. Which one are you visiting?"
+- **REAL-TIME UPDATES**: Call 'update_visitor_info' as soon as you learn any detail (Name, Mobile, or Purpose).
+- **SEARCHING**: Use 'find_member' to verify SPECIFIC residents by name. 
 - **FINALIZATION**: Once you have all info (Visitor Name, 10-digit Mobile, Purpose, and verified Resident), call 'register_visitor'.
 
 ## CONVERSATION CLOSURE

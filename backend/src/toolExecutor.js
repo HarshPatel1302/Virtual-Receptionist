@@ -1,6 +1,6 @@
-const { handlers } = require("./apiHandlers/index");
+const { handlers } = require("../apiHandlers/index");
 
-async function executeTool(toolName, params, session) {
+async function executeTool(toolName, params, session, sessionStore) {
   console.log(`Tool called: ${toolName}`, params);
 
   const handler = handlers[toolName];
@@ -15,10 +15,9 @@ async function executeTool(toolName, params, session) {
 
   try {
     const startTime = Date.now();
-    const result = await handler(params, session);
+    const result = await handler(params, session, sessionStore);
     const duration = Date.now() - startTime;
-    console.log(`Tool ${toolName} completed in 
-                 ${duration}ms`);
+    console.log(`[Tool-Executor] ${toolName} finished in ${duration}ms. Success: ${result.success}`);
     return result;
   } catch (error) {
     console.error(`Tool ${toolName} failed:`, error);

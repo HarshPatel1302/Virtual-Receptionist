@@ -9,53 +9,24 @@ services:
     container_name: api-gateway
     env_file:
       - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
     ports:
       - "3000:3000"
       - "3001:3001"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - WS_PORT=3001
-      - HOST=0.0.0.0
-      - WS_HOST=0.0.0.0
-      - FILTER_WS_URL=ws://audio-filter:5001
-      - REDIS_URL=redis://redis:6379
     volumes:
-      - ./public:/usr/src/app/public
-      - ./member_details.json:/usr/src/app/member_details.json
-      - ./server.js:/usr/src/app/server.js
-      - ./serverApp.js:/usr/src/app/serverApp.js
+      - ./public/uploads:/usr/src/app/public/uploads
     depends_on:
-      - audio-filter
       - redis
+    restart: unless-stopped
     networks:
       - internal-network
 
-  # --- Python Audio Diarization Filter ---
-  audio-filter:
-    build:
-      context: .
-      dockerfile: Dockerfile.python
-    container_name: audio-filter
-    environment:
-      - PYTHONUNBUFFERED=1
-      # Note: HF_TOKEN should be passed here or kept in .env
-    env_file:
-      - .env
-    expose:
-      - "5001"
-    networks:
-      - internal-network
-    # pyannote is memory intensive, using some limit is good
-    deploy:
-      resources:
-        limits:
-          memory: 2G
-
-  # --- Redis for Transient State Management ---
+  # --- Redis Stationary Data Store ---
   redis:
-    image: redis:7-alpine
+    image: redis:alpine
     container_name: redis
+    command: redis-server --save 60 1 --loglevel warning
     ports:
       - "6379:6379"
     expose:
@@ -64,6 +35,18 @@ services:
       - internal-network
     volumes:
       - redis-data:/data
+
+  # --- Python Audio Filter (Optional - Currently Bypassed) ---
+  # audio-filter:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.python
+  #   container_name: audio-filter
+  #   expose:
+  #     - "5001"
+  #   networks:
+  #     - internal-network
+  #   restart: unless-stopped
 
 networks:
   internal-network:

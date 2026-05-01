@@ -104,14 +104,14 @@ function buildResponse(findResult, userMessage, sessionState) {
   }
 
   // If single result, we will handle LLM outside in serverApp.js to keep it async
-  if ((confidence === "exact" || confidence === "partial" || confidence === "lastname") && results && results.length === 1) {
+  if ((confidence === "exact" || confidence === "partial" || confidence === "lastname" || confidence === "fuzzy_high") && results && results.length === 1) {
     return formatSingleMember(results[0]);
   }
 
-  if ((confidence === "exact" || confidence === "partial") && results && results.length > 1) {
+  if ((confidence === "exact" || confidence === "partial" || confidence === "fuzzy_high") && results && results.length > 1) {
     sessionState.pendingList = results;
     const lines = results
-      .map((m, idx) => `    ${idx + 1}️⃣ ${m.name} — Unit ${m.unit_id}, ID ${m.member_ids}`)
+      .map((m, idx) => `    ${idx + 1}️⃣ ${m.name} — Unit ${m.unit_id}`)
       .join("\n");
     return `Found ${results.length} members matching '${userMessage}':
 ${lines}
@@ -121,17 +121,17 @@ ${lines}
   if (confidence === "lastname" && results && results.length > 1) {
     sessionState.pendingList = results;
     const lines = results
-      .map((m, idx) => `    ${idx + 1}️⃣ ${m.name} — Unit ${m.unit_id}, ID ${m.member_ids}`)
+      .map((m, idx) => `    ${idx + 1}️⃣ ${m.name} — Unit ${m.unit_id}`)
       .join("\n");
     return `Found ${results.length} members with that surname:
 ${lines}
     Which one did you mean? Reply with a number.`;
   }
 
-  if (confidence === "fuzzy" && results && results.length) {
+  if ((confidence === "fuzzy" || confidence === "fuzzy_suggest") && results && results.length) {
     sessionState.pendingList = results;
     const lines = results.map((m, idx) => `    ${idx + 1}️⃣ ${m.name} — Unit ${m.unit_id}`).join("\n");
-    return `I couldn't find an exact match. Did you mean:
+    return `I couldn't find an exact match for '${userMessage}'. Did you mean:
 ${lines}
     Reply with a number or type the correct name.`;
   }

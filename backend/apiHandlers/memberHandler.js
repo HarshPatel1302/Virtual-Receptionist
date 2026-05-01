@@ -1,5 +1,5 @@
-const { findMember } = require("../memberIndex");
-const { buildResponse } = require("../responseBuilder");
+const { findMember } = require("../src/memberIndex");
+const { buildResponse } = require("../src/responseBuilder");
 
 function memberToJsonRecord(member) {
   if (!member || typeof member !== "object") return {};
@@ -8,8 +8,10 @@ function memberToJsonRecord(member) {
   return {
     name: member.name,
     unit_id: member.unit_id,
+    member_id: member.member_id || member.member_ids,
     member_ids: member.member_ids,
-    building_unit: member.building_unit
+    building_unit: member.building_unit,
+    mobile_number: member.mobile_number || member.member_mobile_number
   };
 }
 
@@ -17,7 +19,7 @@ function asJsonMessage(payload) {
   return JSON.stringify(payload, null, 2);
 }
 
-async function handleFindMember(params, session) {
+async function handleFindMember(params, session, sessionStore) {
   // params.name comes from Gemini tool_call
   const { name } = params;
 

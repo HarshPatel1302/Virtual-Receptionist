@@ -4,7 +4,11 @@
   "main": "server.js",
   "license": "UNLICENSED",
   "scripts": {
-    "test": "NODE_ENV=test jest"
+    "start": "node server.js",
+    "dev": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "test": "NODE_ENV=test jest",
+    "install:all": "npm install && npm install --prefix frontend"
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",

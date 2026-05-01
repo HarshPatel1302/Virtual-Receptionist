@@ -4,6 +4,7 @@
 
 # Node modules
 node_modules/
+frontend/node_modules/
 avatar/node_modules/
 
 # OS files

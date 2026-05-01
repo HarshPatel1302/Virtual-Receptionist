@@ -222,12 +222,15 @@ export const addVisitorLog = async (s) => {
 };
 
 export const sendFcmNotification = async (s) => {
-  const memberMobile = cleanMobile(s.member_details?.[0]?.mobile_number ?? s.member_details?.[0]?.member_mobile_number ?? "");
+  const m = s.member_details?.[0] || {};
+  const memberMobile = cleanMobile(m.mobile_number || m.member_mobile_number || "");
   const visitorMobile = cleanMobile(s.visitor_mobile);
   const purposeCategory = s.purpose_category ?? (s.purpose === "Delivery" ? 2 : 1);
   const inTime = s.visitor_check_in || formatCheckInDate(new Date());
-  const userId = s.user_id ?? s.member_details?.[0]?.member_ids ?? "";
-  const memberId = s.member_details?.[0]?.member_ids ?? userId ?? "";
+  
+  // Prefer the normalized member_id, fallback to user_id or member_ids
+  const userId = s.user_id || m.member_id || m.member_ids || "";
+  const memberId = m.member_id || m.member_ids || userId || "";
 
   const r = await fetch(resolveUrl(getVisitorBaseUrl(), "/visitor/sendFcmNotification"), {
     method: "POST",
