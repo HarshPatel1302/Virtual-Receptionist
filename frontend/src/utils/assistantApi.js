@@ -1,5 +1,5 @@
-const API_BASE = ""; // Relative to trigger Vite proxy (chat, tools)
-const DEFAULT_VISITOR_BASE_URL = import.meta.env.DEV ? "/visitor-api" : "https://stggateapi.cubeone.in/api";
+const API_BASE = import.meta.env.VITE_API_BASE || ""; // Relative to trigger Vite proxy (chat, tools)
+const DEFAULT_VISITOR_BASE_URL = import.meta.env.VITE_VISITOR_API_BASE || (import.meta.env.DEV ? "/visitor-api" : "https://stggateapi.cubeone.in/api");
 const UPLOAD_PATH = "/api/v1/upload-cover";
 
 function getStoredAuthToken() {

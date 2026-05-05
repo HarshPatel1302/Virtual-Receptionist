@@ -1,16 +1,10 @@
 import React, { useState } from 'react';
 
 export default function Login({ onLoginSuccess }) {
-  const defaultAuthBaseUrl = import.meta.env.DEV ? '/auth-api' : 'https://societybackend.cubeone.in/api';
-  const defaultVisitorBaseUrl = import.meta.env.DEV ? '/visitor-api' : 'https://stggateapi.cubeone.in/api';
-  const storedAuthBaseUrl = localStorage.getItem('authBaseUrl');
-  const storedVisitorBaseUrl = localStorage.getItem('visitorBaseUrl');
-  const [authBaseUrl, setAuthBaseUrl] = useState(
-    import.meta.env.DEV && storedAuthBaseUrl === '/api' ? defaultAuthBaseUrl : (storedAuthBaseUrl || defaultAuthBaseUrl)
-  );
-  const [visitorBaseUrl, setVisitorBaseUrl] = useState(
-    import.meta.env.DEV && storedVisitorBaseUrl === '/api' ? defaultVisitorBaseUrl : (storedVisitorBaseUrl || defaultVisitorBaseUrl)
-  );
+  // Hardcoded to use the local proxy routes to bypass CORS automatically
+  const authBaseUrl = '/auth-api';
+  const visitorBaseUrl = '/visitor-api';
+  
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -21,14 +15,13 @@ export default function Login({ onLoginSuccess }) {
     setLoading(true);
     setError('');
 
+    // Persist the proxy URLs so the rest of the app uses them
     localStorage.setItem('authBaseUrl', authBaseUrl);
     localStorage.setItem('visitorBaseUrl', visitorBaseUrl);
 
     try {
       const cleanUsername = username.trim();
-
-      const baseUrlClean = authBaseUrl.replace(/\/+$/, "");
-      const url = `${baseUrlClean}/login`;
+      const url = `${authBaseUrl}/login`;
 
       const res = await fetch(url, {
         method: 'POST',
@@ -59,7 +52,7 @@ export default function Login({ onLoginSuccess }) {
         setError(data.message || data.error || 'Invalid username or password');
       }
     } catch (err) {
-      setError('Connection error. Please verify your Auth Base URL.');
+      setError('Connection error. Please ensure the backend server is running.');
     } finally {
       setLoading(false);
     }
@@ -69,59 +62,35 @@ export default function Login({ onLoginSuccess }) {
     <div className="login-container">
       <div className="login-card">
         <h1>CyberOne Assistant</h1>
-        <p>Configure your API endpoints and authenticate.</p>
+        <p>Please authenticate to access the Virtual Receptionist.</p>
         
         <form onSubmit={handleLogin}>
           <div className="input-group">
-            <label>Auth Base URL</label>
+            <label>Username / Mobile</label>
             <input 
               type="text" 
-              value={authBaseUrl} 
-              onChange={(e) => setAuthBaseUrl(e.target.value)}
-              placeholder="https://societybackend.cubeone.in/api"
+              value={username} 
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="91xxxxxxxxxx"
               required
             />
           </div>
-
+          
           <div className="input-group">
-            <label>Visitor API Base URL</label>
+            <label>Password</label>
             <input 
-              type="text" 
-              value={visitorBaseUrl} 
-              onChange={(e) => setVisitorBaseUrl(e.target.value)}
-              placeholder="https://stggateapi.cubeone.in/api"
+              type="password" 
+              value={password} 
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
               required
             />
-          </div>
-
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <div className="input-group" style={{ flex: 1 }}>
-              <label>Username / Mobile</label>
-              <input 
-                type="text" 
-                value={username} 
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="91xxxxxxxxxx"
-                required
-              />
-            </div>
-            
-            <div className="input-group" style={{ flex: 1 }}>
-              <label>Password</label>
-              <input 
-                type="password" 
-                value={password} 
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-              />
-            </div>
           </div>
 
           {error && <div className="auth-error">{error}</div>}
 
           <button type="submit" className="btn-live start" disabled={loading}>
-            {loading ? 'Authenticating...' : 'Connect & Login'}
+            {loading ? 'Authenticating...' : 'Login & Connect'}
           </button>
         </form>
       </div>

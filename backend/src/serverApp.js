@@ -8,6 +8,8 @@ const multer = require("multer");
 const OpusScript = require("opusscript");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
+const https = require("https");
+const cors = require("cors");
 
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-keep-it-safe";
 if (JWT_SECRET === "dev-secret-keep-it-safe" && process.env.NODE_ENV === "production") {
@@ -42,6 +44,39 @@ function pickMobileNumber(payload) {
   ).trim();
 }
 
+/**
+ * Helper to proxy requests to CubeOne production APIs to bypass CORS during local testing.
+ */
+function proxyRequest(req, res, targetHost, targetPathPrefix) {
+  const options = {
+    hostname: targetHost,
+    port: 443,
+    path: targetPathPrefix + req.url.replace(/^\/(auth-api|visitor-api)/, ""),
+    method: req.method,
+    headers: {
+      ...req.headers,
+      host: targetHost,
+    },
+    rejectUnauthorized: false // Allow self-signed or internal certs if any
+  };
+
+  const proxyReq = https.request(options, (proxyRes) => {
+    // Forward status and headers
+    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    proxyRes.pipe(res, { end: true });
+  });
+
+  proxyReq.on("error", (e) => {
+    console.error(`[Proxy] Error forwarding to ${targetHost}: ${e.message}`);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: "Proxy error" });
+    }
+  });
+
+  // Pipe the request body to the proxy request
+  req.pipe(proxyReq, { end: true });
+}
+
 // Middleware to verify JWT
 const authenticateToken = (req, res, next) => {
   const headers = req.headers || {};
@@ -69,6 +104,32 @@ const authenticateToken = (req, res, next) => {
 
 async function createApp(options = {}) {
   const app = express();
+
+  // --- CORS CONFIGURATION ---
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000,https://virtualrp.cubeone.in").split(",");
+  app.use(cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps or curl)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.indexOf(origin) !== -1 || process.env.NODE_ENV !== "production") {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+    credentials: true
+  }));
+
+  // --- LOCAL PROXY ROUTES (Bypass CORS for production APIs) ---
+  // Must be defined BEFORE express.json() to allow piping the raw request body
+  app.all("/auth-api/*", (req, res) => {
+    proxyRequest(req, res, "societybackend.cubeone.in", "/api");
+  });
+
+  app.all("/visitor-api/*", (req, res) => {
+    proxyRequest(req, res, "stggateapi.cubeone.in", "/api");
+  });
+
   app.use(express.json({ limit: "1mb" }));
   
   // Serve production frontend

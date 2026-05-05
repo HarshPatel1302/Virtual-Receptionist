@@ -8,7 +8,7 @@ async function startServer() {
 
     if (require.main === module) {
       const PORT = Number(process.env.PORT) || 3000;
-      const HOST = process.env.HOST || "127.0.0.1";
+      const HOST = process.env.HOST || "0.0.0.0";
       app.listen(PORT, HOST, () => {
         console.log(`Server listening on http://${HOST}:${PORT}`);
       });

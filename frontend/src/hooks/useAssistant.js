@@ -238,9 +238,18 @@ Your goal is to assist visitors in registering themselves to visit residents of 
 
   const connectToAppServer = useCallback(() => {
     return new Promise((resolve, reject) => {
-      const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
       const token = localStorage.getItem("authToken") || "mock-token";
-      const url = `ws://${host}:3001?token=${encodeURIComponent(token)}`;
+      
+      // Dynamic protocol detection for Docker/Production HTTPS environments
+      const defaultWsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const defaultWsUrl = `${defaultWsProtocol}//${window.location.host}/ws/`;
+      
+      // VITE_WS_URL can override for specific production deployments (e.g., dedicated WS domain)
+      const wsBaseUrl = import.meta.env.VITE_WS_URL || (window.location.hostname === 'localhost' ? `ws://127.0.0.1:3001` : defaultWsUrl);
+      
+      const url = `${wsBaseUrl}${wsBaseUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+      console.log(`[useAssistant] Connecting to App Server: ${url}`);
+      
       const ws = new WebSocket(url);
       appWsRef.current = ws;
 
