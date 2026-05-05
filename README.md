@@ -1,30 +1,30 @@
-# Virtual Assistant (Enhanced Audio Edition)
+# CyberOne Virtual Assistant (Production Edition)
 
-A conversational Virtual Assistant that registers visitors and identifies residents using advanced AI diarization and the Gemini Live API.
+A conversational Virtual Assistant that registers visitors and identifies residents using Gemini 2.5 Flash Native Audio API and a 3D Avatar interface.
 
 ## Tech Stack
 - **AI Core:** Gemini 2.5 Flash Native Audio (via WebSockets)
-- **Audio Analysis:** `pyannote/speaker-diarization-3.1` (Python/HuggingFace)
-- **Backend:** Node.js + Express
-- **Frontend:** Vanilla HTML/JS with Opus compression (WASM)
+- **Backend:** Node.js + Express (Proxy support for CORS-free local testing)
+- **Frontend:** React (Vite) + 3D Avatar (Three.js)
+- **Database:** Redis (Stationary Member Registry & Session Storage)
 
 ## Project Structure
 ```text
 root/
-├── backend/            # Server-side logic and search
-├── frontend/           # 3D Avatar React HUD
+├── backend/            # Server-side logic, member search, and proxy
+├── frontend/           # React 3D Avatar UI
 ├── docs/               # Technical documentation
 ├── scripts/            # Admin and test scripts
-├── public/uploads      # Biometric scan storage
-└── server.js           # Main entry point
+├── public/uploads      # Visitor photo storage
+└── server.js           # Main entry point (Binds to 0.0.0.0 for Docker)
 ```
 
 ## Setup & Prerequisites
 
 ### 1. Requirements
 - Node.js (v18+)
-- **Redis Server** (Local or Cloud)
-- **Gemini API Key** (for voice interaction).
+- **Redis Server** (Use `redis://redis:6379` for Docker Compose)
+- **Gemini API Key** (for voice interaction)
 
 ### 2. Installation
 ```bash
@@ -32,19 +32,31 @@ root/
 npm run install:all
 ```
 
-### 3. Environment Setup
-Create a `.env` file in the root:
+### 3. Environment Configuration
+
+#### Root `.env` (Backend)
+Used for server-side logic and Docker deployment.
 ```env
-GEMINI_API_KEY=your_gemini_key
-REDIS_URL=redis://localhost:6379
-WS_PORT=3001
 PORT=3000
+WS_PORT=3001
+HOST=0.0.0.0              # Required for Docker reachability
+JWT_SECRET=your_secret    # Required for secure sessions
+GEMINI_API_KEY=your_key
+REDIS_URL=redis://localhost:6379
+ALLOWED_ORIGINS=https://virtualrp.cubeone.in
+```
+
+#### `frontend/.env` (Frontend Build)
+Vite requires the `VITE_` prefix for frontend variables.
+```env
+VITE_API_BASE=            # Leave empty for relative proxy (Recommended)
+VITE_WS_URL=              # Leave empty for auto-detection (Recommended)
+VITE_GEMINI_API_KEY=your_key
 ```
 
 ## Running the Project
-This system is now unified. You only need to run one command to start the entire assistant:
 
-**Option 1: Production Mode (Recommended)**
+### Production Mode (Docker/Cloud Ready)
 ```bash
 # Build the UI
 npm run build
@@ -54,24 +66,21 @@ npm start
 ```
 *The assistant will be available at http://localhost:3000*
 
-**Option 2: Development Mode**
-If you are editing the 3D Avatar UI and want to see changes live:
+### Development Mode
 ```bash
-# Start backend
-npm start
+# Start backend (with hot-reload if using nodemon)
+node server.js
 
-# In a second terminal, start Vite
-npm run dev
+# Start Frontend (Vite with Proxy)
+npm run dev --prefix frontend
 ```
 
-## Project Structure
-- `backend/src`: Core logic, search index, and server orchestration.
-- `backend/apiHandlers`: Tool execution logic for AI-assisted check-ins.
-- `frontend/`: The React-based 3D Avatar HUD.
-- `docs/`: Technical documentation and pipeline details.
-- `scripts/`: Verification and testing scripts.
-- `public/uploads`: Storage for visitor biometric scans.
+## Deployment Notes (Cloud Team)
+- **Docker Binding:** The backend binds to `0.0.0.0` to be reachable via port mapping.
+- **Secure WebSockets:** The frontend dynamically detects the protocol (`ws` vs `wss`) to prevent mixed-content errors on HTTPS.
+- **CORS Bypass:** The backend includes proxy routes (`/auth-api`, `/visitor-api`) to forward requests to production servers securely from local origins.
+- **Simplified Login:** The UI has been simplified to a Username/Password interface. Endpoint routing is handled automatically in the background.
 
 ## Documentation
-For a deep dive into the audio processing logic, see [AUDIO_PIPELINE.md](./AUDIO_PIPELINE.md).
-
+- [AUDIO_PIPELINE.md](./docs/AUDIO_PIPELINE.md) - Deep dive into voice logic.
+- [IMPLEMENTATION_STATUS.md](./docs/IMPLEMENTATION_STATUS.md) - Current feature list.
