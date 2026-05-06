@@ -538,7 +538,6 @@ function AppInner() {
         ref={avatarRef}
         onInit={handleInit}
         avatarOptions={{ cameraView: 'upper', lipsyncModules: ['en'] }}
-        captionSlot={<CaptionStream text={assistant.caption} />}
       >
         {isCapturing && (
           <BiometricFrame
@@ -550,6 +549,11 @@ function AppInner() {
       </AvatarStage>
 
       {renderDock()}
+
+      {/* Caption rendered at shell level (NOT inside AvatarStage) so it's
+          always anchored to the full viewport — independent of any layout
+          that scopes the avatar to half the screen (landscape, etc.). */}
+      <CaptionStream text={assistant.caption} />
 
       {current === STATES.ERROR && (
         <ErrorCard

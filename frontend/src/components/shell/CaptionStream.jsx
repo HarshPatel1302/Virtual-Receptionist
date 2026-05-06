@@ -64,7 +64,9 @@ export default function CaptionStream({ text }) {
 
   return (
     <div className="caption-stream" aria-live="polite">
-      <span className="caption-line">{shown}</span>
+      <div className="caption-line">
+        <div className="caption-line__text">{shown}</div>
+      </div>
     </div>
   );
 }

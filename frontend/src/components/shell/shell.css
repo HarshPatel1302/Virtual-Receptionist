@@ -158,10 +158,13 @@
  * line length bounded; here we just style the typography & positioning.
  * ---------------------------------------------------------------------- */
 .caption-stream {
-  /* Movie-subtitle layer: pinned to the bottom of the avatar card (i.e.
-   * just above the action-dock). Almost full bleed — only 10px gutter on
-   * either side, as requested. */
-  position: absolute;
+  /* --------------------------------------------------------------------
+   *  Movie-subtitle layer.
+   *  Mounted at the SHELL level (not inside AvatarStage), bound to the
+   *  full viewport via position:fixed so half-screen layouts (landscape,
+   *  wheelchair) can't constrain its width. Sits just above the dock.
+   * -------------------------------------------------------------------- */
+  position: fixed;
   left: 10px;
   right: 10px;
   bottom: calc(var(--footer-h) + var(--dock-min-h) + 8px);
@@ -172,29 +175,19 @@
 }
 
 .caption-line {
-  /* --------------------------------------------------------------------
-   *  Strict 2-line cap. We use plain block + max-height (NOT -webkit-box
-   *  line-clamp) so the plate never adds a horizontal "…" ellipsis when
-   *  the text overflows — the JS tail-window already keeps the string
-   *  short, so we want any rare overflow to be invisibly clipped, never
-   *  ellipsised mid-word.
-   * -------------------------------------------------------------------- */
   --cap-fz: 18px;
   --cap-lh: 1.35;
-  --cap-lines: 2;
+  --cap-pad-y: 10px;
+  --cap-pad-x: 22px;
 
   display: block;
   width: 100%;
   max-width: 100%;
-  max-height: calc(var(--cap-fz) * var(--cap-lh) * var(--cap-lines) + 18px);
-  overflow: hidden;
-  padding: 9px 20px;
+  padding: var(--cap-pad-y) var(--cap-pad-x);
   border-radius: 10px;
   box-sizing: border-box;
 
-  /* Netflix / CC-style: dark translucent plate, white text, soft shadow.
-   * Reads on both warm-cream (day) and graphite (night) backgrounds. */
-  background: rgba(20, 17, 15, 0.74);
+  background: rgba(20, 17, 15, 0.78);
   color: #ffffff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 
@@ -204,16 +197,27 @@
   line-height: var(--cap-lh);
   letter-spacing: 0.005em;
   text-align: center;
-  text-wrap: balance;
-  word-break: break-word;
-  hyphens: auto;
 
   animation: captionFade var(--dur-fast) var(--ease-linear);
   transition: opacity var(--dur-base) var(--ease-linear);
 }
 
-@media (min-width: 1080px) { .caption-line { --cap-fz: 20px; } }
-@media (min-width: 1600px) { .caption-line { --cap-fz: 22px; } }
+/* The actual text container — STRICT 2-line cap. The max-height is exactly
+ * 2 line-boxes (no slack), so a wrapped 3rd line is fully invisible. We
+ * intentionally avoid -webkit-line-clamp because it forces a "…" ellipsis. */
+.caption-line__text {
+  display: block;
+  width: 100%;
+  max-height: calc(var(--cap-fz) * var(--cap-lh) * 2);
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+}
+
+@media (min-width: 768px)  { .caption-line { --cap-fz: 20px; } }
+@media (min-width: 1080px) { .caption-line { --cap-fz: 22px; } }
+@media (min-width: 1600px) { .caption-line { --cap-fz: 26px; } }
 
 @keyframes captionFade {
   from { opacity: 0; transform: translateY(4px); }
@@ -233,13 +237,12 @@
 /* Audio-only mode hides the caption entirely */
 [data-mode="audio-only"] .caption-stream { display: none; }
 
-/* On wide-landscape kiosks the dock takes the right half, so the caption
- * sits over the LEFT half (the avatar). Same 10-px gutter convention. */
+/* On wide-landscape kiosks the dock occupies the right half, so the caption
+ * lives over the LEFT half (avatar). 10-px gutter on both sides of that. */
 @media (orientation: landscape) and (min-aspect-ratio: 16/10) {
   .caption-stream {
     left: 10px;
-    right: auto;
-    width: calc(50% - 20px);
+    right: 50%;
     bottom: calc(var(--footer-h) + 24px);
   }
 }

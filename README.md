@@ -6,6 +6,32 @@ This README is written for everyone — whether you write code for a living or y
 
 ---
 
+## 📚 Full documentation
+
+The complete knowledge base lives in **[`docs/`](./docs/README.md)**, organised
+[Diátaxis-style](https://diataxis.fr/). Start there for anything beyond the
+quick-start; the docs cover the whole project end-to-end and are written for
+both humans and AI coding agents.
+
+**Agents (Claude, Cursor, Composer):** also read **[`claude.md`](./claude.md)** at
+the repo root for a condensed orientation, mandatory rules, and where to edit.
+
+| | Document | When to read |
+|---|---|---|
+| 01 | [Overview](./docs/01-overview.md) | First time hearing about the project |
+| 02 | [Architecture & data flow](./docs/02-architecture.md) | Want the whole picture in one go |
+| 03 | [Getting started](./docs/03-getting-started.md) | Run it on your own machine |
+| 04 | [Frontend reference](./docs/04-frontend.md) | Working on the UI |
+| 05 | [Voice pipeline & AI](./docs/05-voice-and-ai.md) | Working on the assistant / Gemini Live |
+| 06 | [Backend reference](./docs/06-backend.md) | Working on the Node service / API |
+| 07 | [Deployment & configuration](./docs/07-deployment.md) | Shipping to a real building |
+| 08 | [Troubleshooting](./docs/08-troubleshooting.md) | Something looks broken |
+| 09 | [Context for AI agents](./docs/09-context-for-agents.md) | **Read this first if you are an AI agent or future maintainer** |
+
+The rest of this file is the project's quick reference.
+
+---
+
 ## Table of contents
 
 1. [What is this?](#1-what-is-this)
