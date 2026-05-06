@@ -1,5 +1,4 @@
 const API_BASE = import.meta.env.VITE_API_BASE || ""; // Relative to trigger Vite proxy (chat, tools)
-const DEFAULT_VISITOR_BASE_URL = import.meta.env.VITE_VISITOR_API_BASE || (import.meta.env.DEV ? "/visitor-api" : "https://stggateapi.cubeone.in/api");
 const UPLOAD_PATH = "/api/v1/upload-cover";
 
 function getStoredAuthToken() {
@@ -12,9 +11,11 @@ function getAuthHeaders() {
 }
 
 function getVisitorBaseUrl() {
+  const fromEnv = import.meta.env.VITE_VISITOR_API_BASE;
+  if (fromEnv) return String(fromEnv).replace(/\/+$/, "");
   const stored = localStorage.getItem("visitorBaseUrl");
-  if (import.meta.env.DEV && stored === "/api") return DEFAULT_VISITOR_BASE_URL;
-  return stored || DEFAULT_VISITOR_BASE_URL;
+  if (import.meta.env.DEV && stored === "/api") return "/visitor-api";
+  return (stored || "/visitor-api").replace(/\/+$/, "");
 }
 
 function resolveUrl(baseUrl, pathname) {
