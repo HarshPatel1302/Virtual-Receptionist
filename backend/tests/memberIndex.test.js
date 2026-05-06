@@ -1,4 +1,4 @@
-const { expandMembers, buildIndex, findMember, normalizeName } = require("../memberIndex");
+const { expandMembers, buildIndex, findMember, normalizeName } = require("../src/domain/members/memberIndex");
 
 describe("memberIndex", () => {
   test("normalizeName lowercases and strips prefixes", () => {

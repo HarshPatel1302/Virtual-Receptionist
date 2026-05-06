@@ -1,5 +1,5 @@
-const { createApp } = require("../serverApp");
-const { findMemberById } = require("../memberIndex");
+const { createApp } = require("../src");
+const { findMemberById } = require("../src/domain/members/memberIndex");
 const path = require("path");
 const fs = require("fs");
 

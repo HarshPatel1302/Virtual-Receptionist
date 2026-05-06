@@ -25,15 +25,13 @@ member_details.json
 .git/
 .gitignore
 README.md
-AUDIO_PIPELINE.md
-IMPLEMENTATION_STATUS.md
-AGENTS.md
 
 # Tests
-__tests__/
+backend/tests/
 jest.config.js
-TESTING_LOCAL.md
 
-# Application artifacts
+# Application artifacts (uploads are runtime-only)
 public/uploads/*
 !public/uploads/.gitkeep
+backend/src/public/uploads/*
+!backend/src/public/uploads/.gitkeep

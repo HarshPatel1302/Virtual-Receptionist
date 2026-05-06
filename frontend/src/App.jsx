@@ -1,14 +1,14 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import Avatar from './components/Avatar'
-import Login from './components/Login'
+import Login from './features/auth/Login'
 import Waveform from './components/Waveform'
-import { useAssistant } from './hooks/useAssistant'
-import { 
-  uploadVisitorImage, 
-  createVisitorEntry, 
-  addVisitorLog, 
-  sendFcmNotification 
-} from './utils/assistantApi'
+import { useAssistant } from './features/assistant/useAssistant'
+import {
+  uploadVisitorImage,
+  createVisitorEntry,
+  addVisitorLog,
+  sendFcmNotification,
+} from './api/visitor'
 import './App.css'
 
 function App() {

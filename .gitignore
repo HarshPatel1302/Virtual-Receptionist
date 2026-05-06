@@ -25,6 +25,7 @@ coverage/
 
 # Uploads
 public/uploads/
+backend/src/public/uploads/
 
 # Local Data/Databases (Sensitive)
 sessions.json

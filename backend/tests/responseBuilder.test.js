@@ -1,4 +1,4 @@
-const { formatSingleMember, buildResponse, handleNumberReply } = require("../responseBuilder");
+const { formatSingleMember, buildResponse, handleNumberReply } = require("../src/domain/chat/responseBuilder");
 
 describe("responseBuilder", () => {
   test("formatSingleMember shows name and unit but hides sensitive info", () => {
@@ -49,4 +49,3 @@ describe("responseBuilder", () => {
     expect(session.pendingList).toBeNull();
   });
 });
-

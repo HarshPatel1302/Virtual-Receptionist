@@ -1,5 +1,5 @@
 require("dotenv").config();
-const { createApp, createVoiceWss } = require("./backend/src/serverApp");
+const { createApp, createVoiceWss } = require("./backend/src");
 
 async function startServer() {
   try {

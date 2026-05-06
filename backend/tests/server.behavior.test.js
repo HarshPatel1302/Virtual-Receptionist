@@ -1,4 +1,4 @@
-const { createApp } = require("../serverApp");
+const { createApp } = require("../src");
 
 function getFirstRouteHandler(app, method, path) {
   const stack = app?._router?.stack || [];

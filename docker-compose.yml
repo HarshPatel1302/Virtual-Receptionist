@@ -36,18 +36,6 @@ services:
     volumes:
       - redis-data:/data
 
-  # --- Python Audio Filter (Optional - Currently Bypassed) ---
-  # audio-filter:
-  #   build:
-  #     context: .
-  #     dockerfile: Dockerfile.python
-  #   container_name: audio-filter
-  #   expose:
-  #     - "5001"
-  #   networks:
-  #     - internal-network
-  #   restart: unless-stopped
-
 networks:
   internal-network:
     driver: bridge
