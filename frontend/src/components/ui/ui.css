@@ -1,0 +1,396 @@
+/* =========================================================================
+ * UI primitives — Button, Pill, Card, Field, ChoiceList, Stepper,
+ * Keyboard, ProgressBar. All token-driven.
+ * ========================================================================= */
+
+/* ---------- Button ---------- */
+.ui-btn {
+  --pad-x: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: var(--hit-cta);
+  padding: 0 var(--pad-x);
+  font: 500 var(--fs-body)/1 var(--font-sans);
+  letter-spacing: 0.01em;
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  transition: background var(--dur-fast) var(--ease-smooth),
+              border-color var(--dur-fast),
+              color var(--dur-fast),
+              transform var(--dur-instant);
+  white-space: nowrap;
+}
+.ui-btn:hover { background: var(--accent-soft); border-color: var(--accent-ring); }
+.ui-btn:active { transform: scale(0.985); }
+.ui-btn[disabled], .ui-btn[aria-disabled="true"] {
+  opacity: 0.5; cursor: not-allowed;
+}
+
+.ui-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+.ui-btn--primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--fg-on-accent);
+}
+
+.ui-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg-muted);
+}
+.ui-btn--ghost:hover { color: var(--fg-strong); background: var(--accent-soft); }
+
+.ui-btn--danger {
+  background: var(--critical);
+  border-color: var(--critical);
+  color: #fff;
+}
+.ui-btn--danger:hover { background: #962e22; border-color: #962e22; }
+
+.ui-btn--block { width: 100%; }
+
+.ui-btn--lg { min-height: var(--hit-large); font-size: clamp(16px, 1.05vw, 19px); --pad-x: 28px; }
+
+/* ---------- Pill (small selectable chip) ---------- */
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: var(--fs-body);
+  transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+}
+.ui-pill:hover { background: var(--accent-soft); border-color: var(--accent-ring); }
+.ui-pill[aria-pressed="true"], .ui-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+
+.ui-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* ---------- Card ---------- */
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-card);
+  text-align: left;
+  transition: border-color var(--dur-fast), background var(--dur-fast), transform var(--dur-instant);
+}
+.ui-card[role="button"], button.ui-card { cursor: pointer; min-height: var(--hit-large); }
+.ui-card[role="button"]:hover, button.ui-card:hover {
+  border-color: var(--accent-ring);
+  background: var(--bg-elevated);
+}
+.ui-card[role="button"]:active, button.ui-card:active { transform: scale(0.99); }
+
+.ui-card__icon {
+  width: 48px; height: 48px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ui-card__title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-h3);
+  color: var(--fg-strong);
+  margin: 0;
+}
+
+.ui-card__sub {
+  font-size: var(--fs-body);
+  color: var(--fg-muted);
+  margin: 0;
+  line-height: var(--lh-normal);
+}
+
+.ui-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--sp-3);
+}
+
+/* ---------- Field (label + input) ---------- */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-field__label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.ui-field__input {
+  width: 100%;
+  padding: 14px 16px;
+  font: 500 var(--fs-body) var(--font-sans);
+  color: var(--fg-strong);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  outline: none;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.ui-field__input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.ui-field__input::placeholder { color: var(--fg-faint); }
+
+/* ---------- ChoiceList (disambiguation, selection) ---------- */
+.ui-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 14px 18px;
+  text-align: left;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-card);
+  min-height: var(--hit-min);
+  transition: background var(--dur-fast), border-color var(--dur-fast), transform var(--dur-instant);
+}
+.ui-choice:hover  { border-color: var(--accent-ring); background: var(--accent-soft); }
+.ui-choice:active { transform: scale(0.99); }
+.ui-choice + .ui-choice { margin-top: var(--sp-2); }
+
+/* Auto-selected (the bot resolved this option from voice) — flash + sustain */
+.ui-choice.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+  animation: choiceFlash 600ms var(--ease-linear);
+}
+.ui-choice.is-selected .ui-choice__name,
+.ui-choice.is-selected .ui-choice__meta { color: var(--fg-on-accent); }
+.ui-choice.is-selected .ui-choice__num,
+.ui-choice.is-selected .ui-choice__avatar {
+  background: rgba(255,255,255,0.18);
+  color: var(--fg-on-accent);
+}
+@keyframes choiceFlash {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.015); box-shadow: 0 0 0 6px var(--accent-soft); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+}
+
+.ui-choice__avatar {
+  width: 40px; height: 40px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 500;
+  flex: 0 0 auto;
+}
+.ui-choice__body { flex: 1; min-width: 0; }
+.ui-choice__name {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--fg-strong);
+}
+.ui-choice__meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.ui-choice__num {
+  width: 28px; height: 28px;
+  border-radius: 999px;
+  background: var(--bg-recessed);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+}
+
+.ui-choice-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 44vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- Stepper ---------- */
+.ui-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+.ui-stepper button {
+  width: 48px; height: 48px;
+  border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--fg-strong);
+  background: var(--bg-recessed);
+  transition: background var(--dur-fast);
+}
+.ui-stepper button:hover { background: var(--accent-soft); color: var(--accent); }
+.ui-stepper__value {
+  min-width: 64px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--fs-h3);
+  color: var(--fg-strong);
+}
+
+/* ---------- OTP Input ---------- */
+.ui-otp {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: center;
+}
+.ui-otp__cell {
+  width: 56px; height: 64px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 28px;
+  text-align: center;
+  color: var(--fg-strong);
+  outline: none;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.ui-otp__cell:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ---------- Inline keyboard (touch QWERTY) ---------- */
+.ui-keyboard {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+  margin-top: var(--sp-3);
+}
+.ui-keyboard button {
+  min-height: 56px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-soft);
+  font-size: var(--fs-body);
+  color: var(--fg-strong);
+}
+.ui-keyboard button:hover { background: var(--accent-soft); }
+.ui-keyboard button.wide  { grid-column: span 2; }
+.ui-keyboard button.space { grid-column: span 6; }
+
+/* ---------- Pills row of captured fields (above progressive form) ---- */
+.ui-tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.ui-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+}
+
+/* ---------- Progress (indeterminate bar — Stripe-purple) ---------- */
+.ui-progress {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: var(--bg-recessed);
+  overflow: hidden;
+  border-radius: 2px;
+}
+.ui-progress__fill {
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  background: var(--trust-grad);
+  animation: progressSlide 1.6s ease-in-out infinite;
+}
+@keyframes progressSlide {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+/* ---------- Pulse dot (awaiting) ---------- */
+.ui-pulse-dot {
+  display: inline-block;
+  width: 10px; height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: kioskPulse 1.6s ease-in-out infinite;
+}
+
+/* ---------- Row helpers ---------- */
+.ui-row { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
+.ui-row--end { justify-content: flex-end; }
+.ui-row--space { justify-content: space-between; }
+.ui-stack { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* ---------- Bullet list (consent rows) ---------- */
+.ui-bullets { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.ui-bullets li {
+  display: flex; gap: var(--sp-3); align-items: flex-start;
+  font-size: var(--fs-body); color: var(--fg);
+  line-height: var(--lh-normal);
+}
+.ui-bullets .ui-bullet-icon {
+  flex: 0 0 auto;
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* ---------- Big numerical countdown ---------- */
+.ui-countdown {
+  font-family: var(--font-mono);
+  font-size: clamp(56px, 8vw, 96px);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}

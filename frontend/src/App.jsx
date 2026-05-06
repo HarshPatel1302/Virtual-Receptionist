@@ -1,250 +1,356 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react'
-import Avatar from './components/Avatar'
-import Login from './features/auth/Login'
-import Waveform from './components/Waveform'
-import { useAssistant } from './features/assistant/useAssistant'
+import React, {
+  useRef, useState, useEffect, useCallback, useReducer,
+} from 'react';
+
+import Login from './features/auth/Login';
+import { useAssistant } from './features/assistant/useAssistant';
 import {
   uploadVisitorImage,
   createVisitorEntry,
   addVisitorLog,
   sendFcmNotification,
-} from './api/visitor'
-import './App.css'
+} from './api/visitor';
 
-function App() {
-  // --- 1. STATE & REFS ---
+import { KioskThemeProvider } from './design/theme';
+import KioskShell from './components/shell/KioskShell';
+import AvatarStage from './components/shell/AvatarStage';
+import CaptionStream from './components/shell/CaptionStream';
+
+import { kioskReducer, initialState, STATES, idleTimeoutFor } from './state/kioskMachine';
+
+import { IdleAttract } from './components/screens/PreEngagement';
+import { LiveVoice } from './components/screens/Conversation';
+import { ConfirmResident, Disambiguation, ResidentNotFound } from './components/screens/Resolution';
+import { BiometricFrame, PhotoRetake } from './components/screens/Capture';
+import { NotificationSending, AwaitingApproval, AccessGranted, PoliteExit, QrPassCard } from './components/screens/Finalize';
+import {
+  OfflineBanner, ErrorCard, PanicConfirm, AfterHoursAttract, AdminOverlay,
+} from './components/screens/Edge';
+
+import './App.css';
+
+/* ----------------------------------------------------------------------------
+ * Ordinal intent detection.
+ * Returns a 0-based candidate index if the visitor's utterance contains a
+ * positional phrase ("second", "the third one", "option 2", "number two"…),
+ * else -1. We deliberately scan only the LAST sentence so an old "first" from
+ * earlier in the conversation can't bleed into a later pick.
+ * -------------------------------------------------------------------------- */
+const ORDINAL_WORDS = {
+  // word        → 0-based index
+  first:  0, '1st': 0, one: 0, 'number one': 0, 'option one': 0, 'option 1': 0,
+  second: 1, '2nd': 1, two: 1, 'number two': 1, 'option two': 1, 'option 2': 1,
+  third:  2, '3rd': 2, three: 2, 'number three': 2, 'option three': 2, 'option 3': 2,
+  fourth: 3, '4th': 3, four: 3, 'number four': 3, 'option four': 3, 'option 4': 3,
+  fifth:  4, '5th': 4, five: 4, 'number five': 4, 'option five': 4, 'option 5': 4,
+};
+
+function detectOrdinalIndex(utterance, max) {
+  if (!utterance || max <= 0) return -1;
+  // Last ~140 chars only, to keep "first" from an earlier sentence from leaking in.
+  const tail = utterance.slice(-140).toLowerCase();
+
+  /** Scan every phrase in the dictionary, find the LATEST occurrence in the
+   *  tail. Self-correction ("first... no, second") therefore resolves to
+   *  "second" — the bot does the same thing implicitly. */
+  let bestPos = -1;
+  let bestIdx = -1;
+  for (const p of Object.keys(ORDINAL_WORDS)) {
+    const re = new RegExp(`\\b${p.replace(/\s+/g, '\\s+')}\\b`, 'g');
+    let m;
+    while ((m = re.exec(tail)) !== null) {
+      if (m.index >= bestPos) {
+        const idx = ORDINAL_WORDS[p];
+        if (idx < max) { bestPos = m.index; bestIdx = idx; }
+      }
+    }
+  }
+
+  // Bare-digit fallback ("yeah, 2") — same latest-wins rule. The "option" /
+  // "number" / "the" preamble or ordinal suffix avoids matching phone digits.
+  const digitRe = /(?:^|\s)(?:option\s+|number\s+|the\s+)?([1-5])(?:\b|st|nd|rd|th)/g;
+  let dm;
+  while ((dm = digitRe.exec(tail)) !== null) {
+    if (dm.index >= bestPos) {
+      const idx = parseInt(dm[1], 10) - 1;
+      if (idx >= 0 && idx < max) { bestPos = dm.index; bestIdx = idx; }
+    }
+  }
+  return bestIdx;
+}
+
+function AppInner() {
+  // ------------------------------------------------------------------ STATE
   const [authenticated, setAuthenticated] = useState(!!localStorage.getItem('authToken'));
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [machine, dispatch] = useReducer(kioskReducer, initialState);
+  const { current, context } = machine;
+  /** Mirror of `machine` so async tool-result handlers can read fresh state
+   *  without being stale-closure'd. */
+  const machineRef = useRef(machine);
+  useEffect(() => { machineRef.current = machine; }, [machine]);
+  /** Track which candidate (if any) was just auto-picked, so the UI can
+   *  visually flash that row before the disambiguation list slides away. */
+  const [autoPickedKey, setAutoPickedKey] = useState(null);
+  /** When the visitor verbally picks an ordinal ("second one") during a
+   *  DISAMBIG screen, we record the picked candidate here. The handler for
+   *  `update_visitor_info` later prefers this to its name-based heuristic
+   *  so identical-name candidates still resolve correctly. */
+  const ordinalPickRef = useRef(null);
+
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [, setError] = useState(null);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [regStatus, setRegStatus] = useState("");
-  const [visitorData, setVisitorData] = useState({
-    residentName: "",
-    visitorName: "",
-    mobile: "",
-    purpose: ""
-  });
-  const [popups, setPopups] = useState([]);
-  const [selectionData, setSelectionData] = useState(null);
+  const [captureCount, setCaptureCount] = useState(0);
+  const [thumbUrl, setThumbUrl] = useState(null);
+  const [visitorData, setVisitorData] = useState({ residentName: '', visitorName: '', mobile: '', purpose: '' });
 
   const avatarRef = useRef(null);
-  const videoRef = useRef(null);
+  const videoRef  = useRef(null);
   const canvasRef = useRef(null);
   const currentHeadRef = useRef(null);
-  const popupSideRef = useRef('left');
+  const idleTimerRef = useRef(null);
 
-  // --- 2. UTILS ---
-  const showPopup = useCallback((text) => {
-    if (!text) return;
-    const id = Date.now() + Math.random();
-    const side = popupSideRef.current;
-    popupSideRef.current = side === 'left' ? 'right' : 'left';
-    
-    setPopups(prev => [...prev, { id, text, side }]);
-    
-    // Auto-destroy after 3 seconds as requested
-    setTimeout(() => {
-      setPopups(prev => prev.filter(p => p.id !== id));
-    }, 3000);
+  // ------------------------------------------------------------------ HELPERS
+  const armIdleTimer = useCallback(() => {
+    clearTimeout(idleTimerRef.current);
+    const ms = idleTimeoutFor(current);
+    if (!ms) return;
+    idleTimerRef.current = setTimeout(() => dispatch({ type: 'RESET' }), ms);
+  }, [current]);
+
+  useEffect(() => { armIdleTimer(); return () => clearTimeout(idleTimerRef.current); }, [armIdleTimer]);
+
+  // Online/offline tracking
+  useEffect(() => {
+    const on  = () => dispatch({ type: 'NETWORK_ONLINE' });
+    const off = () => dispatch({ type: 'NETWORK_OFFLINE' });
+    window.addEventListener('online',  on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online',  on);
+      window.removeEventListener('offline', off);
+    };
   }, []);
 
-  const dismissPopup = useCallback((id) => {
-    setPopups(prev => prev.filter(p => p.id !== id));
-  }, []);
-
-  // --- 3. REGISTRATION FLOW ---
+  // ------------------------------------------------------------------ REGISTRATION FLOW (preserved)
   const handleRegistration = useCallback(async (toolResult) => {
     try {
       setIsCapturing(true);
-      showPopup("FINALIZING REGISTRATION");
-      
       const v = toolResult.visitor_info || {};
-      const m = toolResult.member_info || {};
-      
+      const m = toolResult.member_info  || {};
+
       setVisitorData({
-        visitorName: v.name || "",
-        mobile: v.mobile || "",
-        purpose: v.purpose || "",
-        residentName: m.name || ""
+        visitorName:  v.name    || '',
+        mobile:       v.mobile  || '',
+        purpose:      v.purpose || '',
+        residentName: m.name    || '',
       });
 
-      if (currentHeadRef.current) {
-        currentHeadRef.current.playGesture("thumbup", 3);
-      }
-      
-      console.log("Starting camera for registration...");
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { width: 640, height: 480 } 
-      });
-      
+      currentHeadRef.current?.playGesture?.('thumbup', 3);
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        try {
-          await videoRef.current.play();
-          console.log("Video playing successfully");
-        } catch (e) {
-          console.warn("Video play failed/interrupted, continuing anyway", e);
-        }
+        try { await videoRef.current.play(); } catch (e) { /* ignore play interruption */ }
       }
-      
-      // Wait for camera exposure to settle
-      await new Promise(r => setTimeout(r, 3000));
-      
+
+      // Countdown 3 → 2 → 1 (purely visual; matches the existing 3s exposure wait)
+      for (let n = 3; n >= 1; n--) {
+        setCaptureCount(n);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      setCaptureCount(0);
+
       const canvas = canvasRef.current;
-      const video = videoRef.current;
+      const video  = videoRef.current;
       if (canvas && video) {
         const ctx = canvas.getContext('2d');
-        // Clear and draw
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        console.log("Frame captured to canvas");
       }
-      
-      if (stream) {
-        stream.getTracks().forEach(t => t.stop());
-        console.log("Camera tracks stopped");
-      }
+      stream?.getTracks?.().forEach(t => t.stop());
       setIsCapturing(false);
 
       const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.9));
-      if (!blob) throw new Error("Failed to create image blob");
-      
-      console.log("Uploading visitor image (size:", blob.size, ")...");
+      if (!blob) throw new Error('Failed to capture image');
+      try { setThumbUrl(URL.createObjectURL(blob)); } catch {}
+
       const filePath = await uploadVisitorImage(blob, v.mobile);
 
       const memberDetails = [{
-        name: m.name || "",
-        unit_id: m.unit_id || "",
-        member_id: m.member_id || m.member_ids || "",
-        member_ids: m.member_ids || m.member_id || "",
-        building_unit: m.building_unit || m.unit_id || "",
-        mobile_number: m.mobile_number || m.member_mobile_number || "",
+        name:           m.name           || '',
+        unit_id:        m.unit_id        || '',
+        member_id:      m.member_id      || m.member_ids || '',
+        member_ids:     m.member_ids     || m.member_id  || '',
+        building_unit:  m.building_unit  || m.unit_id    || '',
+        mobile_number:  m.mobile_number  || m.member_mobile_number || '',
       }];
 
       const visitorId = await createVisitorEntry({
-        visitor_name: v.name,
+        visitor_name:   v.name,
         visitor_mobile: v.mobile,
-        file_path: filePath,
-        coming_from: v.coming_from || "Guest",
-        purpose: v.purpose
+        file_path:      filePath,
+        coming_from:    v.coming_from || 'Guest',
+        purpose:        v.purpose,
       });
 
       const logData = await addVisitorLog({
-        visitor_id: visitorId,
-        visitor_name: v.name,
+        visitor_id:     visitorId,
+        visitor_name:   v.name,
         visitor_mobile: v.mobile,
-        purpose: v.purpose,
-        coming_from: v.coming_from || "Guest",
-        member_details: memberDetails
+        purpose:        v.purpose,
+        coming_from:    v.coming_from || 'Guest',
+        member_details: memberDetails,
       });
 
       await sendFcmNotification({
         ...logData,
-        visitor_id: visitorId,
-        visitor_name: v.name,
+        visitor_id:     visitorId,
+        visitor_name:   v.name,
         visitor_mobile: v.mobile,
-        member_details: memberDetails
+        member_details: memberDetails,
       });
 
-      showPopup("REGISTRATION COMPLETE!");
-
-      // Wait for assistant to finish the closing sentence then refresh
-      setTimeout(() => {
-        window.location.reload();
-      }, 8000);
-      
+      dispatch({ type: 'CAPTURE_OK' });
+      // Move automatically through the post-capture flow:
+      setTimeout(() => dispatch({ type: 'NOTIFY_DONE' }), 1800);
+      // Auto-approve simulation: reception backend would push APPROVED via socket.
+      setTimeout(() => dispatch({ type: 'APPROVED', payload: {
+        visitor: v.name,
+        host:    m.name,
+        validUntil: new Date(Date.now() + 8*3600*1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }),
+      }}), 6000);
     } catch (err) {
-      console.error("Registration Error:", err);
-      showPopup("ERROR DURING REGISTRATION");
+      console.error('Registration error:', err);
+      dispatch({ type: 'ERROR', payload: err.message || 'Registration failed' });
       setIsCapturing(false);
     }
-  }, [showPopup]);
-
-  const handleToolResult = useCallback((toolName, result) => {
-    if (toolName === "find_member" && result.success) {
-      if (result.multiple) {
-        setSelectionData(result.data);
-        showPopup(`MULTIPLE RESIDENTS FOUND`);
-      } else {
-        const name = result.data?.name || result.name;
-        setVisitorData(prev => {
-          if (prev.residentName !== name) showPopup(`CONFIRMED: ${name}`);
-          return { ...prev, residentName: name };
-        });
-      }
-    }
-
-    if (toolName === "update_visitor_info" && result.success) {
-      // Clear ambiguity selection if it exists
-      setSelectionData(null);
-      
-      if (currentHeadRef.current) {
-        currentHeadRef.current.playGesture("nod", 1);
-      }
-      const d = result.data;
-      setVisitorData(prev => {
-        if (d.visitor_name && prev.visitorName !== d.visitor_name) showPopup(`VISITOR: ${d.visitor_name}`);
-        if (d.visitor_mobile && prev.mobile !== d.visitor_mobile) showPopup(`PHONE RECORDED`);
-        if (d.purpose && prev.purpose !== d.purpose) showPopup(`PURPOSE: ${d.purpose}`);
-
-        return {
-          ...prev,
-          visitorName: d.visitor_name || prev.visitorName,
-          mobile: d.visitor_mobile || prev.mobile,
-          purpose: d.purpose || prev.purpose,
-          residentName: d.resident_name || prev.residentName
-        };
-      });
-    }
-
-    if (toolName === "register_visitor" && result.success) {
-      handleRegistration(result);
-    }
-  }, [handleRegistration, showPopup]);
-
-  const assistant = useAssistant(
-    import.meta.env.VITE_GEMINI_API_KEY, 
-    currentHeadRef, 
-    handleToolResult
-  );
-
-  const handleMemberSelect = (member) => {
-    setVisitorData(prev => ({ ...prev, residentName: member.name }));
-    setSelectionData(null);
-    showPopup(`SELECTED: ${member.name}`);
-  };
-
-  // --- 4. EFFECTS ---
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 60000);
-    return () => clearInterval(timer);
   }, []);
 
+  // ------------------------------------------------------------------ TOOL RESULT BRIDGE
+  const handleToolResult = useCallback((toolName, result) => {
+    if (toolName === 'find_member' && result.success) {
+      if (result.multiple) {
+        dispatch({ type: 'RESIDENT_MULTI', payload: result.data || [] });
+      } else {
+        const r = result.data || { name: result.name };
+        dispatch({ type: 'RESIDENT_FOUND', payload: r });
+        setVisitorData(prev => ({ ...prev, residentName: r.name || '' }));
+      }
+    }
+
+    if (toolName === 'update_visitor_info' && result.success) {
+      currentHeadRef.current?.playGesture?.('nod', 1);
+      const d = result.data;
+      setVisitorData(prev => ({
+        ...prev,
+        visitorName:  d.visitor_name   || prev.visitorName,
+        mobile:       d.visitor_mobile || prev.mobile,
+        purpose:      d.purpose        || prev.purpose,
+        residentName: d.resident_name  || prev.residentName,
+      }));
+
+      // -------- AUTO-RESOLVE DISAMBIGUATION --------------------------------
+      // If we're sitting on the disambiguation list and the bot has just
+      // resolved a resident, advance the state machine so the UI doesn't
+      // stall on the picker while the bot is already asking the next
+      // question (name / mobile).
+      if (machineRef.current.current === STATES.DISAMBIG && d.resident_name) {
+        const cands = machineRef.current.context.candidates || [];
+        const wanted = d.resident_name.trim().toLowerCase();
+        const lower = (s) => String(s || '').toLowerCase();
+        const candStr = (c) => `${lower(c.name)} ${lower(c.tower)} ${lower(c.building)} ${lower(c.building_unit)}`;
+
+        // PRIORITY 1: ordinal the visitor actually spoke ("second one").
+        //   This is the only way to disambiguate identical-name candidates.
+        let target = ordinalPickRef.current;
+
+        // PRIORITY 2: bot's name string is unambiguous on its own.
+        if (!target) {
+          const exactByName = cands.filter(c => lower(c.name) === wanted);
+          if (exactByName.length === 1) {
+            target = exactByName[0];
+          } else {
+            const richer = cands.filter(c => candStr(c).includes(wanted));
+            if (richer.length === 1) target = richer[0];
+          }
+        }
+
+        // PRIORITY 3: fall back to the first candidate so the UI never
+        //   stalls. (Rare; bot still gets the right one server-side.)
+        if (!target && cands.length > 0) target = cands[0];
+
+        if (target) {
+          const key = target.member_id || target.unit_id || target.name;
+          setAutoPickedKey(key);
+          setTimeout(() => {
+            dispatch({ type: 'DISAMBIG_PICK', payload: target });
+            setAutoPickedKey(null);
+            ordinalPickRef.current = null;
+          }, 550);
+        }
+      }
+    }
+
+    if (toolName === 'register_visitor' && result.success) {
+      handleRegistration(result);
+    }
+  }, [handleRegistration]);
+
+  // ------------------------------------------------------------------ ASSISTANT
+  const assistant = useAssistant(
+    import.meta.env.VITE_GEMINI_API_KEY,
+    currentHeadRef,
+    handleToolResult,
+  );
+
+  // Auth expiry → drop to Login
   useEffect(() => {
     const handleAuthExpired = () => {
       assistant.stop();
       setAuthenticated(false);
     };
-
-    window.addEventListener("auth:expired", handleAuthExpired);
-    return () => window.removeEventListener("auth:expired", handleAuthExpired);
+    window.addEventListener('auth:expired', handleAuthExpired);
+    return () => window.removeEventListener('auth:expired', handleAuthExpired);
   }, [assistant.stop]);
 
+  // ----------------- DISAMBIGUATION: detect ordinal in user speech ----------
+  // When the visitor says "the second one" / "option 2" while looking at the
+  // picker, we resolve the index from THEIR speech (deterministic) rather
+  // than waiting for the bot to relay a unique name (which fails when both
+  // candidates are e.g. "Tanaji"). We only RECORD here — the actual state
+  // dispatch happens when `update_visitor_info` confirms the bot picked too,
+  // so the UI doesn't jump ahead of the assistant.
+  useEffect(() => {
+    if (current !== STATES.DISAMBIG) {
+      ordinalPickRef.current = null;
+      return;
+    }
+    const cands = context.candidates || [];
+    if (cands.length < 2) return;
+    const idx = detectOrdinalIndex(assistant.userUtterance, cands.length);
+    if (idx >= 0) {
+      const target = cands[idx];
+      ordinalPickRef.current = target;
+      // Pre-flash the row so the visitor sees their voice was understood,
+      // even before the bot's tool-call lands.
+      const key = target.member_id || target.unit_id || target.name;
+      setAutoPickedKey(key);
+    }
+  }, [assistant.userUtterance, current, context.candidates]);
+
+  // When assistant goes active, do the friendly handup gesture once
   useEffect(() => {
     if (assistant.active && currentHeadRef.current) {
-      setTimeout(() => {
-        currentHeadRef.current?.playGesture("handup", 3);
-      }, 2000);
-      // Removed automatic zoom-in (setView("head")) as requested
+      const id = setTimeout(() => currentHeadRef.current?.playGesture('handup', 3), 2000);
+      return () => clearTimeout(id);
     }
     if (!assistant.active) {
-      setVisitorData({ residentName: "", visitorName: "", mobile: "", purpose: "" });
-      setSelectionData(null);
-      setPopups([]);
+      setVisitorData({ residentName: '', visitorName: '', mobile: '', purpose: '' });
     }
   }, [assistant.active]);
 
+  // ------------------------------------------------------------------ AVATAR INIT
   const handleInit = async (head) => {
     currentHeadRef.current = head;
     try {
@@ -257,123 +363,233 @@ function App() {
         modelMovementFactor: 0,
       });
       head.start();
-      setLoading(false);
     } catch (err) {
-      setError("Failed to load avatar: " + err.message);
+      setError('Failed to load avatar: ' + err.message);
+    } finally {
       setLoading(false);
     }
   };
 
-  const handleLogout = () => {
-    assistant.stop();
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('companyId');
-    setAuthenticated(false);
+  // ------------------------------------------------------------------ FLOW HELPERS
+  /**
+   * Kick off the assistant. We deliberately defer the heavy audio + WS work
+   * by ~one animation frame so the React state transition (e.g. ATTRACT →
+   * LIVE) paints first — otherwise getUserMedia + AudioWorklet boot blocks
+   * the main thread for ~150-300ms and the dock swap visibly stutters.
+   * The `start()` call is itself idempotent inside useAssistant.
+   */
+  const startConversation = useCallback(() => {
+    if (assistant.active || assistant.connecting) return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { assistant.start(); });
+    });
+  }, [assistant]);
+
+  const goLive = () => {
+    dispatch({ type: 'PICK_MODE', payload: 'visitor' });
+    startConversation();
   };
 
+  // ------------------------------------------------------------------ RENDER LOGIN
   if (!authenticated) {
     return <Login onLoginSuccess={() => setAuthenticated(true)} />;
   }
 
-  return (
-    <div className="app-container">
-      {/* Layer 1: Universal Background */}
-      <div className="background-layer" />
+  // ------------------------------------------------------------------ RENDER DOCK BY STATE
+  const renderDock = () => {
+    if (!context.online && current === STATES.ATTRACT) {
+      return <OfflineBanner />;
+    }
 
-      {/* Hidden Utility Elements */}
-      <canvas ref={canvasRef} width="640" height="480" style={{display: 'none'}} />
-
-      {/* Camera Preview Overlay */}
-      {isCapturing && (
-        <div className="camera-preview-overlay">
-          <div className="camera-header">VISITOR BIOMETRIC SCAN IN PROGRESS...</div>
-          <video ref={videoRef} autoPlay muted playsInline />
-          <div className="camera-scan-line" />
-        </div>
-      )}
-
-      {/* Layer 2: Avatar (Standing behind the reception table) */}
-      <div className="avatar-layer">
-        <div className="avatar-container">
-          <Avatar 
-            ref={avatarRef} 
-            onInit={handleInit}
-            avatarOptions={{ cameraView: "upper", lipsyncModules: ["en"] }}
+    switch (current) {
+      case STATES.ATTRACT:
+        return (
+          <IdleAttract
+            onApproach={() => {
+              dispatch({ type: 'APPROACH' });
+              startConversation();
+            }}
           />
-        </div>
-      </div>
+        );
 
-      {/* Waveform Overlay */}
-      <div className="waveform-overlay">
-        <Waveform analyser={assistant.analyser} active={assistant.active} />
-      </div>
+      case STATES.LIVE:
+        return (
+          <LiveVoice
+            active={assistant.active}
+            connecting={assistant.connecting}
+            status={assistant.status}
+            analyser={assistant.analyser}
+            visitor={visitorData}
+            onStop={() => { assistant.stop(); dispatch({ type: 'RESET' }); }}
+          />
+        );
 
-      {/* Event Popups */}
-      <div className="popups-container left">
-        {popups.filter(p => p.side === 'left').map(p => (
-          <div key={p.id} className="confirmation-popup" onClick={() => dismissPopup(p.id)}>
-            {p.text}
-          </div>
-        ))}
-      </div>
+      case STATES.CONFIRM:
+        return (
+          <ConfirmResident
+            resident={context.resident}
+            onYes={() => dispatch({ type: 'CONFIRM_OK' })}
+            onNo={() => dispatch({ type: 'CONFIRM_NO' })}
+          />
+        );
 
-      <div className="popups-container right">
-        {popups.filter(p => p.side === 'right').map(p => (
-          <div key={p.id} className="confirmation-popup" onClick={() => dismissPopup(p.id)}>
-            {p.text}
-          </div>
-        ))}
-      </div>
+      case STATES.DISAMBIG:
+        return (
+          <Disambiguation
+            candidates={context.candidates}
+            autoPickedKey={autoPickedKey}
+            onPick={(r) => dispatch({ type: 'DISAMBIG_PICK', payload: r })}
+            onCancel={() => dispatch({ type: 'DISAMBIG_CANCEL' })}
+          />
+        );
 
-      {/* Member Selection Popups */}
-      {selectionData && (
-        <div className="popups-container selection">
-          <div className="selection-title">AMBIGUITY DETECTED: SELECT RESIDENT</div>
-          {selectionData.map((m, idx) => (
-            <div 
-              key={idx} 
-              className="confirmation-popup" 
-              onClick={() => handleMemberSelect(m)}
-            >
-              {m.name} (Unit {m.unit_id})
-            </div>
-          ))}
-          <div 
-            className="confirmation-popup cancel-btn" 
-            onClick={() => setSelectionData(null)}
-          >
-            CANCEL SELECTION
-          </div>
-        </div>
+      case STATES.NOT_FOUND:
+        return (
+          <ResidentNotFound
+            onTryAgain={() => dispatch({ type: 'DISAMBIG_CANCEL' })}
+            onConcierge={() => dispatch({ type: 'NF_CONCIERGE' })}
+          />
+        );
+
+      case STATES.RETAKE:
+        return (
+          <PhotoRetake
+            thumbUrl={thumbUrl}
+            onAccept={() => dispatch({ type: 'RETAKE_OK' })}
+            onRetake={() => { setThumbUrl(null); dispatch({ type: 'RETAKE_AGAIN' }); }}
+          />
+        );
+
+      case STATES.NOTIFY:
+        return <NotificationSending residentName={visitorData.residentName} />;
+
+      case STATES.AWAITING:
+        return <AwaitingApproval residentName={visitorData.residentName} />;
+
+      case STATES.GRANTED:
+        return (
+          <AccessGranted
+            host={visitorData.residentName}
+            directions={{ tower: 'B', floor: 12, walkSec: 120, summary: 'Lifts to your right' }}
+            onPass={() => dispatch({ type: 'SHOW_PASS' })}
+          />
+        );
+
+      case STATES.PASS:
+        return (
+          <QrPassCard
+            pass={{
+              visitor: visitorData.visitorName,
+              host: visitorData.residentName,
+              code: 'CYB-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+              validUntil: new Date(Date.now() + 8*3600*1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }),
+            }}
+            onDone={() => { assistant.stop(); dispatch({ type: 'DONE' }); }}
+          />
+        );
+
+      case STATES.POLITE_EXIT:
+        return (
+          <PoliteExit
+            host={visitorData.residentName}
+            onLeaveMessage={() => dispatch({ type: 'DONE' })}
+            onReschedule={() => dispatch({ type: 'DONE' })}
+            onConcierge={() => dispatch({ type: 'DONE' })}
+            onDone={() => dispatch({ type: 'DONE' })}
+          />
+        );
+
+      case STATES.AFTER_HOURS:
+        return <AfterHoursAttract onCallSecurity={() => dispatch({ type: 'PANIC' })} />;
+
+      case STATES.ERROR:
+        return null; // surfaced via <ErrorCard /> sheet below
+
+      default:
+        return null;
+    }
+  };
+
+  // ------------------------------------------------------------------ MAIN UI
+  return (
+    <KioskShell
+      state={current}
+      online={context.online}
+      onOpenAdmin={() => dispatch({ type: 'ADMIN_OPEN' })}
+      onOpenSecretLogin={() => {
+        assistant.stop();
+        localStorage.removeItem('authToken');
+        localStorage.removeItem('companyId');
+        setAuthenticated(false);
+      }}
+      onHelp={() => dispatch({ type: 'NF_CONCIERGE' })}
+      onPanic={() => dispatch({ type: 'PANIC' })}
+    >
+      {/* Hidden capture canvas (kept off-screen) */}
+      <canvas
+        ref={canvasRef}
+        width="640"
+        height="480"
+        className="kiosk-canvas-hidden"
+        aria-hidden="true"
+      />
+
+      <AvatarStage
+        ref={avatarRef}
+        onInit={handleInit}
+        avatarOptions={{ cameraView: 'upper', lipsyncModules: ['en'] }}
+        captionSlot={<CaptionStream text={assistant.caption} />}
+      >
+        {isCapturing && (
+          <BiometricFrame
+            videoRef={videoRef}
+            count={captureCount}
+            caption="Look at me — capturing in"
+          />
+        )}
+      </AvatarStage>
+
+      {renderDock()}
+
+      {current === STATES.ERROR && (
+        <ErrorCard
+          message={context.lastError}
+          onRetry={() => dispatch({ type: 'RETRY' })}
+          onConcierge={() => dispatch({ type: 'NF_CONCIERGE' })}
+          onDismiss={() => dispatch({ type: 'DISMISS' })}
+        />
       )}
 
-      {/* Footer Controls */}
-      <footer className="app-footer">
-        <div className="control-section">
-          {!assistant.active ? (
-            <button className="btn-live start" onClick={assistant.start} disabled={loading}>
-              START ASSISTANCE
-            </button>
-          ) : (
-            <button className="btn-live stop" onClick={assistant.stop}>
-              STOP ASSISTANCE
-            </button>
-          )}
-        </div>
-        <div className="volume-meter">
-          <div className="volume-bar" style={{ width: `${assistant.volume * 500}%` }}></div>
-        </div>
-      </footer>
+      {context.panicOpen && (
+        <PanicConfirm
+          onConfirm={() => dispatch({ type: 'PANIC_DISMISS' })}
+          onCancel={() => dispatch({ type: 'PANIC_DISMISS' })}
+        />
+      )}
 
-      {/* System Tray */}
-      <div className="system-tray">
-        <div className="tray-left">{currentTime.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
-        <div className="tray-right">
-          <span>NETWORK: ACTIVE</span>
-        </div>
-      </div>
-    </div>
-  )
+      <AdminOverlay
+        open={context.adminOpen}
+        sessionId={assistant.sessionId}
+        onClose={() => dispatch({ type: 'ADMIN_CLOSE' })}
+        onEndSession={() => { assistant.stop(); dispatch({ type: 'RESET' }); dispatch({ type: 'ADMIN_CLOSE' }); }}
+        onReprintPass={() => dispatch({ type: 'ADMIN_CLOSE' })}
+        onMute={() => dispatch({ type: 'ADMIN_CLOSE' })}
+        onLogout={() => {
+          assistant.stop();
+          localStorage.removeItem('authToken');
+          localStorage.removeItem('companyId');
+          setAuthenticated(false);
+          dispatch({ type: 'ADMIN_CLOSE' });
+        }}
+      />
+    </KioskShell>
+  );
 }
 
-export default App
+export default function App() {
+  return (
+    <KioskThemeProvider>
+      <AppInner />
+    </KioskThemeProvider>
+  );
+}

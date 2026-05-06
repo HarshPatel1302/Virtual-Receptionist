@@ -1,0 +1,515 @@
+/* =========================================================================
+ * KioskShell — three-zone portrait skeleton.
+ * Layers (z-axis):
+ *   1  /public/New_bg.png  (universal bg, untouched)
+ *   2  warm tone overlay   (theme-aware, gives the bg its day/night mood)
+ *   3  avatar stage        (TalkingHead untouched, halo & caption around it)
+ *   4  status rail (top), action dock (bottom), trust footer (bottommost)
+ *   5  modals / sheets / panic / admin
+ * ========================================================================= */
+
+.kiosk-shell {
+  position: fixed;
+  inset: 0;
+  /* Avatar fills the entire viewport; rail floats over top, dock floats
+   * over bottom, and the trust footer sits on the absolute bottom. This
+   * guarantees the avatar bg image meets the dock edge with NO seam. */
+  overflow: hidden;
+  color: var(--fg);
+  isolation: isolate;
+}
+
+/* ---------- Background layers ---------- */
+.kiosk-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: url('/New_bg.png') center/cover no-repeat;
+}
+
+.kiosk-bg-tone {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 70% 80% at 50% 30%, transparent 0%, var(--bg-overlay) 100%);
+  transition: background var(--dur-slow) var(--ease-smooth);
+}
+
+[data-theme="day"] .kiosk-bg     { filter: saturate(0.92) brightness(1.03); }
+[data-theme="night"] .kiosk-bg   { filter: saturate(0.85) brightness(0.55) contrast(1.05); }
+
+/* ---------- Status Rail ---------- */
+.status-rail {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: var(--rail-h);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--safe-x);
+  background: var(--bg-overlay);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.status-left, .status-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(18px, 1.3vw, 22px);
+  letter-spacing: -0.01em;
+  color: var(--fg-strong);
+}
+.brand-mark::before {
+  content: '';
+  width: 10px; height: 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.rail-clock { font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+
+.rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px; min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  color: var(--fg-muted);
+  border: 1px solid transparent;
+  transition: background var(--dur-fast) var(--ease-smooth), color var(--dur-fast);
+}
+.rail-btn:hover { background: var(--accent-soft); color: var(--fg-strong); }
+.rail-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+.rail-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.rail-net .dot {
+  width: 8px; height: 8px; border-radius: 999px;
+  background: var(--success);
+  animation: kioskPulse 3s ease-in-out infinite;
+}
+.rail-net.offline .dot { background: var(--warning); }
+
+/* ---------- Avatar Stage (avatar untouched, halo + caption around it) --- */
+.stage {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.stage-avatar {
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}
+
+.stage-halo {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  width: 70%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(circle at center, var(--halo-color) 0%, transparent 65%);
+  animation: kioskHaloBreathe var(--dur-breath) ease-in-out infinite;
+}
+
+[data-state="attract"] .stage-halo,
+[data-state="error"] .stage-halo,
+[data-state="after_hours"] .stage-halo { opacity: 0.25; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-halo { animation: none; }
+}
+
+/* ---------- Streaming caption (movie-subtitle style) -------------------
+ * Single line (wraps to max 2). Renders OVER the lower third of the avatar
+ * stage, sits clear of the action dock, and dims into the background so it
+ * never feels card-like or boxy. Tail-window in CaptionStream.jsx keeps the
+ * line length bounded; here we just style the typography & positioning.
+ * ---------------------------------------------------------------------- */
+.caption-stream {
+  position: absolute;
+  left: 50%;
+  /* Sit clearly ABOVE the dock + its 56-px fade gradient. Using the bottom
+   * of the visible viewport with a generous offset prevents any overlap
+   * with the action-dock's translucent panel. */
+  bottom: calc(var(--footer-h) + var(--dock-min-h) + 32px);
+  /* Bump above the dock (z:5) and its ::before gradient so caption can't be
+   * tinted out by the cream fade. */
+  z-index: 6;
+  width: min(78%, 820px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+  display: flex;
+  justify-content: center;
+}
+
+.caption-line {
+  /* --------------------------------------------------------------------
+   *  Movie-subtitle plate. Strict 2-line cap, fixed plate width range,
+   *  positioned bottom-center over the avatar. Older words are clipped
+   *  in JS (CaptionStream tail-window), so no end-ellipsis here.
+   * -------------------------------------------------------------------- */
+  --cap-fz: 18px;
+  --cap-lh: 1.35;
+  --cap-lines: 2;
+
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--cap-lines);
+  line-clamp: var(--cap-lines);
+  overflow: hidden;
+  text-overflow: clip;
+
+  max-width: 100%;
+  max-height: calc(var(--cap-fz) * var(--cap-lh) * var(--cap-lines) + 20px);
+  padding: 8px 18px;
+  border-radius: 8px;
+
+  /* Netflix / CC-style: dark translucent plate, white text, soft shadow.
+   * Reads on both warm-cream (day) and graphite (night) backgrounds. */
+  background: rgba(20, 17, 15, 0.74);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: var(--cap-fz);
+  line-height: var(--cap-lh);
+  letter-spacing: 0.005em;
+  text-align: center;
+  text-wrap: balance;
+
+  animation: captionFade var(--dur-fast) var(--ease-linear);
+  transition: opacity var(--dur-base) var(--ease-linear), max-height var(--dur-base) var(--ease-linear);
+}
+
+@media (min-width: 1080px) { .caption-line { --cap-fz: 20px; } }
+@media (min-width: 1600px) { .caption-line { --cap-fz: 22px; } }
+
+@keyframes captionFade {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* High-contrast / large-text accessibility pairing */
+[data-contrast="high"] .caption-line {
+  background: rgba(0, 0, 0, 0.85);
+  font-weight: 600;
+}
+[data-text="large"] .caption-line {
+  font-size: clamp(22px, 1.8vw, 32px);
+  padding: 10px 22px;
+}
+
+/* Audio-only mode hides the caption entirely */
+[data-mode="audio-only"] .caption-stream { display: none; }
+
+/* On wide-landscape kiosks the caption belongs over the avatar half only.
+ * (The dock takes the right half; we only have the left half to play with.) */
+@media (orientation: landscape) and (min-aspect-ratio: 16/10) {
+  .caption-stream {
+    left: 25%;
+    width: min(40%, 600px);
+    bottom: calc(var(--footer-h) + 24px);
+  }
+}
+
+/* ---------- Action Dock ---------- */
+.action-dock {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: var(--footer-h);
+  z-index: 5;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  /* No hard top border — the soft blur fade is the only seam. */
+  padding: var(--sp-5) var(--safe-x) var(--sp-4);
+  min-height: var(--dock-min-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--sp-4);
+  /* GPU promotion + soft cross-fade on every screen swap. We deliberately
+   * avoid translate/slide-up here — every screen renders its own dock and
+   * a slide animation would re-fire on every state transition (stutter). */
+  will-change: opacity;
+  contain: layout paint;
+  animation: dockFadeIn 180ms var(--ease-linear);
+}
+@keyframes dockFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .action-dock { animation: none; }
+}
+
+/* Soft fade ABOVE the dock so the avatar bg blends instead of hard-edging */
+.action-dock::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0;
+  top: -56px;
+  height: 56px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent 0%, var(--bg-overlay) 100%);
+}
+
+.dock-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.dock-title {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: var(--tracking-display);
+  font-size: var(--fs-h2);
+  line-height: var(--lh-tight);
+  color: var(--fg-strong);
+  margin: 0;
+  text-wrap: balance;
+}
+
+.dock-sub {
+  font-size: var(--fs-body);
+  color: var(--fg-muted);
+  margin: 0;
+  line-height: var(--lh-normal);
+  max-width: 60ch;
+}
+
+/* Generic content blocks inside the dock should respect the centered layout */
+.action-dock > .ui-row,
+.action-dock > .ui-stack,
+.action-dock > .ui-pill-row,
+.action-dock > .ui-tagrow,
+.action-dock > .ui-card-grid,
+.action-dock > .ui-progress,
+.action-dock > .dock-waveform {
+  width: 100%;
+  max-width: 720px;
+}
+.action-dock > .ui-row { justify-content: center; }
+.action-dock > .ui-pill-row { justify-content: center; }
+.action-dock > .ui-tagrow { justify-content: center; }
+
+/* The waveform sits inside the dock for active conversation */
+.dock-waveform {
+  height: 64px;
+  opacity: 0.85;
+}
+
+/* ---------- Trust Footer ---------- */
+.trust-footer {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: 0;
+  height: var(--footer-h);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--safe-x);
+  background: var(--bg-base);
+  border-top: 1px solid var(--border-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.trust-left, .trust-right {
+  display: flex; align-items: center; gap: var(--sp-3);
+}
+
+.trust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.trust-badge.encrypted {
+  background: linear-gradient(135deg, rgba(99,91,255,0.10), rgba(138,130,255,0.10));
+  color: var(--trust-1);
+}
+
+.trust-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  color: var(--fg-muted);
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+.trust-action:hover { color: var(--fg-strong); background: var(--accent-soft); }
+
+.trust-action.panic {
+  color: var(--critical);
+  border: 1px solid rgba(192, 57, 43, 0.18);
+}
+.trust-action.panic:hover {
+  color: #fff;
+  background: var(--critical);
+}
+
+/* ---------- Camera capture overlay (floats over stage) ---------- */
+.bio-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-scrim);
+  backdrop-filter: blur(8px);
+  animation: kioskFadeIn var(--dur-base) var(--ease-linear);
+}
+
+.bio-frame {
+  position: relative;
+  width: min(72vmin, 480px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #000;
+  box-shadow: var(--shadow-3);
+}
+
+.bio-frame video {
+  width: 100%; height: 100%; object-fit: cover;
+}
+
+.bio-corner {
+  position: absolute;
+  width: 36px; height: 36px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.bio-corner.tl { top: -8px; left: -8px;  border-right: none; border-bottom: none; }
+.bio-corner.tr { top: -8px; right: -8px; border-left:  none; border-bottom: none; }
+.bio-corner.bl { bottom: -8px; left: -8px;  border-right: none; border-top: none; }
+.bio-corner.br { bottom: -8px; right: -8px; border-left:  none; border-top: none; }
+
+.bio-caption {
+  margin-top: var(--sp-5);
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: var(--fs-h2);
+  color: #fff;
+  text-shadow: 0 2px 16px rgba(0,0,0,0.45);
+}
+
+.bio-counter {
+  margin-top: var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: clamp(40px, 4vw, 64px);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Modal / Sheet base ---------- */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--bg-scrim);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: kioskFadeIn var(--dur-base) var(--ease-linear);
+}
+
+.sheet {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 var(--safe-x);
+  margin-bottom: var(--sp-5);
+  padding: var(--sp-5);
+  background: var(--bg-elevated);
+  border-radius: var(--r-sheet);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-3);
+  animation: kioskSlideUp var(--dur-base) var(--ease-linear);
+}
+
+/* ---------- Responsive collapse: wide-landscape kiosks ---------------- */
+@media (orientation: landscape) and (min-aspect-ratio: 16/10) {
+  .stage       { right: 50%; }
+  .action-dock {
+    top: var(--rail-h);
+    bottom: var(--footer-h);
+    left: 50%;
+    min-height: 0;
+    border-left: 1px solid var(--border-soft);
+    justify-content: center;
+  }
+  .action-dock::before { display: none; }
+}
+
+/* ---------- Tablet portrait (≤ 1024 wide) ---------- */
+@media (max-width: 1024px) {
+  :root { --safe-x: 18px; --rail-h: 64px; --footer-h: 44px; }
+}
+
+/* ---------- Phone (≤ 480 wide) — admin/preview only ---------- */
+@media (max-width: 480px) {
+  :root { --safe-x: 14px; --rail-h: 56px; --footer-h: 40px; --dock-min-h: 50vh; }
+  .stage { min-height: 32vh; }
+  .brand-mark { font-size: 16px; }
+  .rail-clock { display: none; }
+}
+
+/* ---------- Wheelchair mode: shift everything to lower-third reach ----- */
+[data-mode="wheelchair"] .kiosk-shell {
+  grid-template-rows: var(--rail-h) 0.5fr 1.5fr var(--footer-h);
+}
+[data-mode="wheelchair"] .stage { transform: scale(0.85) translateY(8%); }
+[data-mode="wheelchair"] .action-dock { padding-bottom: var(--sp-6); }

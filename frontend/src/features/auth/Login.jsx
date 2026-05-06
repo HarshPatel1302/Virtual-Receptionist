@@ -1,4 +1,9 @@
 import React, { useState } from "react";
+import {
+  HugeiconsIcon,
+  ShieldKeyIcon,
+  ArrowRight01Icon,
+} from "../../design/icons";
 import "./Login.css";
 
 function trimSlash(s) {
@@ -10,7 +15,7 @@ const visitorBaseUrl = trimSlash(import.meta.env.VITE_VISITOR_API_BASE || "/visi
 
 function IconEye() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
       <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
@@ -19,7 +24,7 @@ function IconEye() {
 
 function IconEyeOff() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
       <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
       <line x1="1" y1="1" x2="23" y2="23" />
     </svg>
@@ -60,11 +65,7 @@ export default function Login({ onLoginSuccess }) {
       const raw = await res.text();
       let data = null;
       if (raw) {
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          data = null;
-        }
+        try { data = JSON.parse(raw); } catch { data = null; }
       }
 
       if (res.ok && data && (data.success || data.status_code === 200 || data.data?.access_token)) {
@@ -110,8 +111,11 @@ export default function Login({ onLoginSuccess }) {
   return (
     <div className="login-page">
       <div className="login-panel">
+        <p className="login-eyebrow">CyberOne · Reception</p>
         <h1 className="login-title">Sign in</h1>
-        <p className="login-subtitle">Virtual receptionist — use your society credentials.</p>
+        <p className="login-subtitle">
+          Use your society credentials to bring the kiosk online.
+        </p>
 
         <form className="login-form" onSubmit={handleLogin}>
           <div>
@@ -159,9 +163,19 @@ export default function Login({ onLoginSuccess }) {
           {error ? <p className="login-error">{error}</p> : null}
 
           <button type="submit" className="login-submit" disabled={loading}>
-            {loading ? "Signing in…" : "Sign in"}
+            {loading ? "Signing in…" : (
+              <>
+                Sign in
+                <HugeiconsIcon icon={ArrowRight01Icon} size={18} strokeWidth={1.5} />
+              </>
+            )}
           </button>
         </form>
+
+        <div className="login-trust">
+          <HugeiconsIcon icon={ShieldKeyIcon} size={12} strokeWidth={1.5} />
+          Encrypted end-to-end
+        </div>
       </div>
     </div>
   );

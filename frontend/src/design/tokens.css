@@ -1,0 +1,158 @@
+/* =========================================================================
+ * CyberOne Kiosk — Design Tokens
+ * Anchor brands: Claude (warmth) + Linear (precision) + Stripe (display).
+ * Adaptive day / night surfaces. Avatar + universal background image are
+ * preserved unchanged; tokens style the overlay UI only.
+ * ========================================================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  /* ---------- TYPE STACKS ---------- */
+  --font-display: 'Fraunces', 'Tiempos Headline', 'GT Sectra', Georgia, serif;
+  --font-sans:    'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono:    'JetBrains Mono', 'Geist Mono', ui-monospace, Consolas, monospace;
+
+  /* ---------- TYPE SCALE (fluid via clamp; portrait-kiosk-tuned) ---------- */
+  --fs-mono:    clamp(10px, 0.55vw, 12px);
+  --fs-label:   clamp(11px, 0.65vw, 13px);
+  --fs-body:    clamp(15px, 0.95vw, 18px);
+  --fs-caption: clamp(20px, 1.6vw, 30px);
+  --fs-h3:      clamp(20px, 1.4vw, 26px);
+  --fs-h2:      clamp(28px, 2.2vw, 40px);
+  --fs-h1:      clamp(40px, 3.4vw, 64px);
+  --fs-hero:    clamp(48px, 4.8vw, 88px);
+
+  --lh-tight:   1.15;
+  --lh-normal:  1.45;
+  --lh-loose:   1.6;
+
+  --tracking-mono: 0.12em;
+  --tracking-display: -0.02em;
+
+  /* ---------- SPACING (Linear 4-scale) ---------- */
+  --sp-1:  4px;
+  --sp-2:  8px;
+  --sp-3:  12px;
+  --sp-4:  16px;
+  --sp-5:  24px;
+  --sp-6:  40px;
+  --sp-7:  64px;
+  --sp-8:  96px;
+  --sp-9:  160px;
+
+  /* ---------- RADII ---------- */
+  --r-card:  12px;
+  --r-sheet: 20px;
+  --r-pill:  999px;
+  --r-input: 10px;
+
+  /* ---------- TOUCH TARGETS (kiosk-grade) ---------- */
+  --hit-min:    64px;
+  --hit-large:  88px;
+  --hit-cta:    72px;
+
+  /* ---------- MOTION ---------- */
+  --ease-linear: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-instant: 120ms;
+  --dur-fast:    180ms;
+  --dur-base:    240ms;
+  --dur-slow:    420ms;
+  --dur-breath:  4000ms;
+
+  /* ---------- BRAND ACCENTS (theme-invariant) ---------- */
+  --accent:        #C96342;   /* Claude terracotta */
+  --accent-hover:  #B5563A;
+  --accent-soft:   rgba(201, 99, 66, 0.12);
+  --accent-ring:   rgba(201, 99, 66, 0.32);
+  --accent-glow:   rgba(201, 99, 66, 0.18);
+
+  --trust-1:       #635BFF;   /* Stripe purple — trust badges only */
+  --trust-2:       #8A82FF;
+  --trust-grad:    linear-gradient(135deg, var(--trust-1), var(--trust-2));
+
+  --success:       #3BAA75;   /* Wise muted */
+  --warning:       #D4A24C;
+  --critical:      #C0392B;
+
+  /* ---------- DAY THEME (default, lobby-friendly cream) ---------- */
+  --bg-base:       #FAF7F2;
+  --bg-elevated:   #FFFFFF;
+  --bg-recessed:   #F1ECE3;
+  --bg-overlay:    rgba(250, 247, 242, 0.78);
+  --bg-scrim:      rgba(26, 24, 24, 0.32);
+
+  --fg-strong:     #1A1818;
+  --fg:            #2B2826;
+  --fg-muted:      #6B6663;
+  --fg-faint:      #A8A29E;
+  --fg-on-accent:  #FFFFFF;
+
+  --border-soft:   rgba(26, 24, 24, 0.06);
+  --border:        rgba(26, 24, 24, 0.10);
+  --border-strong: rgba(26, 24, 24, 0.20);
+
+  --shadow-1: 0 1px 2px rgba(26, 24, 24, 0.04);
+  --shadow-2: 0 4px 12px -2px rgba(26, 24, 24, 0.08);
+  --shadow-3: 0 24px 60px -20px rgba(26, 24, 24, 0.18);
+
+  /* ---------- AVATAR HALO (warm, behind avatar) ---------- */
+  --halo-color: rgba(201, 99, 66, 0.14);
+
+  /* ---------- LAYOUT (portrait-first kiosk) ---------- */
+  --rail-h:    72px;     /* status rail */
+  --footer-h:  52px;     /* trust footer */
+  --dock-min-h: 32vh;    /* action dock */
+  --safe-x:    24px;
+}
+
+/* ---------- NIGHT THEME (auto via [data-theme="night"]) ---------- */
+[data-theme="night"] {
+  --bg-base:       #1A1818;
+  --bg-elevated:   #25201E;
+  --bg-recessed:   #14110F;
+  --bg-overlay:    rgba(26, 24, 24, 0.78);
+  --bg-scrim:      rgba(0, 0, 0, 0.55);
+
+  --fg-strong:     #F5F0EA;
+  --fg:            #E5DED5;
+  --fg-muted:      #A8A29E;
+  --fg-faint:      #6B6663;
+  --fg-on-accent:  #FFFFFF;
+
+  --border-soft:   rgba(245, 240, 234, 0.06);
+  --border:        rgba(245, 240, 234, 0.12);
+  --border-strong: rgba(245, 240, 234, 0.22);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+
+  --halo-color: rgba(201, 99, 66, 0.22);
+}
+
+/* ---------- HIGH-CONTRAST OVERRIDE ---------- */
+[data-contrast="high"] {
+  --fg-muted:      var(--fg);
+  --border:        var(--border-strong);
+}
+
+/* ---------- LARGE-TEXT OVERRIDE ---------- */
+[data-text="large"] {
+  --fs-body:    clamp(18px, 1.2vw, 22px);
+  --fs-caption: clamp(26px, 2vw, 38px);
+  --fs-h2:      clamp(34px, 2.7vw, 48px);
+  --fs-h1:      clamp(48px, 4vw, 76px);
+}
+
+/* ---------- REDUCED MOTION ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 0ms;
+    --dur-fast:    0ms;
+    --dur-base:    0ms;
+    --dur-slow:    0ms;
+    --dur-breath:  9999s;
+  }
+}

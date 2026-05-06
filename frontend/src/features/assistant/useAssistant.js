@@ -3,8 +3,13 @@ import { fetchBackendTools } from '../../api/chat';
 
 export function useAssistant(apiKey, headRef, onToolResult) {
   const [active, setActive] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [status, setStatus] = useState("Disconnected");
-  const [transcript, setTranscript] = useState([]); 
+  const [caption, setCaption] = useState("");          // streaming bot subtitle (string)
+  // Streaming user transcription — never rendered, used by App.jsx for
+  // intent detection (e.g. picking ordinal options during disambiguation).
+  const [userUtterance, setUserUtterance] = useState("");
+  const userBufRef = useRef("");
   const [volume, setVolume] = useState(0);
   const [analyser, setAnalyser] = useState(null);
 
@@ -18,18 +23,87 @@ export function useAssistant(apiKey, headRef, onToolResult) {
   const isBotSpeakingRef = useRef(false);
   const hasInterruptedRef = useRef(false);
   const isPrimarySpeakerRef = useRef(true);
+  /** Guards against double-start when start() is invoked twice in flight
+   *  (e.g. user taps "Begin" then "Tap to speak" before WS open completes). */
+  const isStartingRef = useRef(false);
 
-  const addTranscript = useCallback((text, role) => {
-    if (!text || text.trim() === "") return;
-    setTranscript(prev => {
-      const newHistory = [...prev, { text, role, id: Date.now() }];
-      return newHistory.slice(-3);
-    });
+  // ---------------------------------------------------------------- caption buffer
+  // Gemini Live delivers `outputTranscription.text` as incremental fragments
+  // (often partial words). We accumulate them into a single buffer and show
+  // a movie-subtitle-style streaming caption. User transcript is intentionally
+  // NOT shown on the kiosk per product spec.
+  const captionBufRef    = useRef("");
+  const captionFadeRef   = useRef(null);
+  const captionFinalRef  = useRef(false);
+
+  const appendBotCaption = useCallback((delta) => {
+    if (!delta) return;
+    const s = String(delta);
+    if (!s.trim()) return;
+    // If the previous turn was finalized, start a fresh buffer for this turn.
+    if (captionFinalRef.current) {
+      captionBufRef.current = "";
+      captionFinalRef.current = false;
+    }
+    clearTimeout(captionFadeRef.current);
+
+    // ---- Suffix/prefix overlap dedup ------------------------------------
+    // Defends against (a) accidental double WS connections that emit each
+    // delta twice, and (b) Gemini's occasional "rolling-window" style where
+    // a delta restates the tail of the prior delta. Without this, the
+    // buffer ends up like "you with your visitor you with your visitor".
+    const buf = captionBufRef.current;
+    let overlap = 0;
+    const maxCheck = Math.min(buf.length, s.length, 64);
+    const lowerBuf = buf.toLowerCase();
+    const lowerS   = s.toLowerCase();
+    for (let i = maxCheck; i > 0; i--) {
+      if (lowerBuf.endsWith(lowerS.slice(0, i))) { overlap = i; break; }
+    }
+    const toAppend = s.slice(overlap);
+
+    if (!toAppend) return;
+    captionBufRef.current = (buf + toAppend).replace(/\s+/g, " ").trimStart();
+    setCaption(captionBufRef.current);
+  }, []);
+
+  const finalizeBotCaption = useCallback(() => {
+    captionFinalRef.current = true;
+    clearTimeout(captionFadeRef.current);
+    // Hold the final sentence on screen briefly, then fade so the avatar's
+    // face isn't perpetually covered by old text.
+    captionFadeRef.current = setTimeout(() => {
+      captionBufRef.current = "";
+      setCaption("");
+    }, 2500);
+  }, []);
+
+  const clearBotCaption = useCallback(() => {
+    clearTimeout(captionFadeRef.current);
+    captionBufRef.current = "";
+    captionFinalRef.current = false;
+    setCaption("");
   }, []);
 
   useEffect(() => {
     fetchBackendTools().then(t => { if (t) toolsRef.current = t; });
   }, []);
+
+  /**
+   * Hard guard against tool-call params / internal JSON / function names
+   * leaking onto the avatar's caption. Returns true only if the string looks
+   * like natural conversational language.
+   */
+  const isHumanReadable = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s) return false;
+    if (s.length < 2) return false;
+    if (s.startsWith("{") || s.startsWith("[")) return false;
+    if (/^[A-Z_][A-Z0-9_]+\s*\(/.test(s)) return false;          // FOO_BAR(...)
+    if (/\bfunctionCall\b|\btool_call\b|\btoolCall\b/i.test(s)) return false;
+    if (/^"?[a-z_]+"?\s*:\s*/.test(s)) return false;              // "key": value
+    return true;
+  };
 
   const arrayBufferToBase64 = (buffer) => {
     const bytes = new Uint8Array(buffer);
@@ -74,7 +148,12 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     setVolume(0);
     isBotSpeakingRef.current = false;
     hasInterruptedRef.current = false;
-    
+
+    clearTimeout(captionFadeRef.current);
+    captionBufRef.current = "";
+    captionFinalRef.current = false;
+    setCaption("");
+
     // Generate fresh sessionId for next restart
     sessionIdRef.current = "v-" + Math.random().toString(36).substring(2, 9);
   }, [headRef]);
@@ -113,22 +192,32 @@ export function useAssistant(apiKey, headRef, onToolResult) {
             output_audio_transcription: {},
             system_instruction: {
               parts: [{ text: `## IDENTITY
-You are Priya, the CyberOne Assistant—a professional and friendly virtual concierge.
+You are Priya, the CyberOne front-desk concierge — calm, warm, professional, and never robotic. Speak as a human receptionist would at a premium IT-park lobby.
 
 ## GOAL
-Your goal is to assist visitors in registering themselves to visit residents of CyberOne society.
+Help the visitor reach the right resident, capture the bare minimum needed (visitor name, 10-digit mobile, purpose, verified resident), and notify the host.
 
-## BEHAVIOR & RULES
-- Be professional and proactive.
-- **AMBIGUITY HANDLING**: If the search tool returns multiple similar names, DO NOT guess. Instead, list the names clearly and ask the visitor: "I found a few similar names: [Name 1] and [Name 2]. Which one are you visiting?"
-- **REAL-TIME UPDATES**: Call 'update_visitor_info' as soon as you learn any detail (Name, Mobile, or Purpose).
-- **SEARCHING**: Use 'find_member' to verify SPECIFIC residents by name. 
-- **FINALIZATION**: Once you have all info (Visitor Name, 10-digit Mobile, Purpose, and verified Resident), call 'register_visitor'.
+## STYLE
+- Short sentences. Natural rhythm. Never read out unit numbers, member IDs, or any internal codes.
+- Refer to residents by full name plus the building/tower if you have it (e.g. "Tanaji from Tower B"). NEVER say "unit 148" or any flat number aloud.
+- Confirm gracefully ("Got it." / "Thank you." / "Just a moment.") instead of repeating the visitor verbatim.
+
+## AMBIGUITY HANDLING
+If 'find_member' returns multiple residents with similar names, DO NOT guess. Phrase the choices as a numbered list using the building/tower (no unit numbers):
+   "I have a few people by that name. Option one is Tanaji from Tower B. Option two is Tanaji from Tower C. Which option works?"
+Accept any of: "option one", "first one", "the first", "1", "Tower B Tanaji", or the visitor restating the name unambiguously.
+Once the visitor picks, call 'update_visitor_info' with the chosen resident's name and continue without restating the list.
+
+## REAL-TIME UPDATES
+Call 'update_visitor_info' as soon as you learn any single detail (name, 10-digit mobile, purpose, or resolved resident). Don't batch.
+
+## FINALIZATION
+Once you have visitor name + 10-digit mobile + purpose + verified resident, call 'register_visitor'.
 
 ## CONVERSATION CLOSURE
-- Once 'register_visitor' is called and complete, you must conclude the interaction by stating exactly:
-"Please wait in the lobby till we are notifying admins and you will receive confirmation on your device."
-- DO NOT add any conversational filler, pleasantries, or extra words after this sentence.` }]
+After 'register_visitor' completes, say exactly:
+"Please wait in the lobby — we're notifying your host and you'll receive a confirmation on your device."
+Do not add anything after this sentence.` }]
             },
             tools: [{ function_declarations: toolsRef.current }]
           }
@@ -183,6 +272,11 @@ Your goal is to assist visitors in registering themselves to visit residents of 
           }
         }
 
+        // Audio chunks come through modelTurn.parts -> stream them to the avatar.
+        // We INTENTIONALLY ignore any `part.text` in modelTurn because it can
+        // include tool-call params and internal model text. Real spoken-output
+        // text is delivered via `serverContent.outputTranscription.text` per
+        // the Gemini Live API spec (https://ai.google.dev/api/live).
         if (data.serverContent?.modelTurn?.parts) {
           isBotSpeakingRef.current = true;
           for (const part of data.serverContent.modelTurn.parts) {
@@ -190,28 +284,48 @@ Your goal is to assist visitors in registering themselves to visit residents of 
               const audioData = AudioProcessor_base64ToUint8Array(part.inlineData.data);
               if (headRef.current) headRef.current.streamAudio({ audio: audioData });
             }
-            if (part.text && part.text.trim()) {
-               if (!part.text.startsWith("{") && !part.text.startsWith("[")) {
-                  addTranscript(part.text, "bot");
-               }
-            }
           }
+        }
+
+        // STREAMING CAPTION — concatenate incremental output deltas
+        const outTxt =
+          data.serverContent?.outputTranscription?.text ||
+          data.serverContent?.outputAudioTranscription?.text;
+        if (outTxt && isHumanReadable(outTxt)) {
+          appendBotCaption(outTxt);
         }
 
         if (data.serverContent?.turnComplete) {
           console.log("[useAssistant] Turn complete");
           isBotSpeakingRef.current = false;
           hasInterruptedRef.current = false;
+          finalizeBotCaption();
         }
 
         if (data.serverContent?.interrupted) {
           isBotSpeakingRef.current = false;
           if (headRef.current) headRef.current.streamInterrupt();
+          clearBotCaption();
         }
 
-        if (data.serverContent?.inputAudioTranscription?.text) {
-          addTranscript(data.serverContent.inputAudioTranscription.text, "user");
+        // User's spoken caption — used for interruption detection AND for
+        // intent detection in App.jsx (e.g. ordinal selection during
+        // disambiguation). Never displayed on the kiosk per product spec.
+        const inTxt =
+          data.serverContent?.inputTranscription?.text ||
+          data.serverContent?.inputAudioTranscription?.text;
+        if (inTxt && isHumanReadable(inTxt)) {
+          // Accumulate this turn's user speech.
+          userBufRef.current = (userBufRef.current + ' ' + inTxt).replace(/\s+/g, ' ').trim();
+          setUserUtterance(userBufRef.current);
           if (isBotSpeakingRef.current) triggerInterruption();
+        }
+
+        // When the bot's turn completes, the user's utterance is finalised —
+        // clear the buffer so the next turn starts fresh.
+        if (data.serverContent?.turnComplete) {
+          userBufRef.current = '';
+          setUserUtterance('');
         }
       };
 
@@ -234,7 +348,7 @@ Your goal is to assist visitors in registering themselves to visit residents of 
         isBotSpeakingRef.current = false;
       };
     });
-  }, [apiKey, headRef, triggerInterruption, addTranscript]);
+  }, [apiKey, headRef, triggerInterruption, appendBotCaption, finalizeBotCaption, clearBotCaption]);
 
   const connectToAppServer = useCallback(() => {
     return new Promise((resolve, reject) => {
@@ -321,9 +435,18 @@ Your goal is to assist visitors in registering themselves to visit residents of 
   }, []);
 
   const start = useCallback(async () => {
+    // Hard idempotency: ignore the second tap while we're already connecting
+    // OR already live. This is what was previously letting the kiosk open
+    // two WebSockets and double-fire every transcription delta.
+    if (isStartingRef.current || active || geminiWsRef.current) {
+      console.log("[useAssistant] start() ignored — already starting/active");
+      return;
+    }
+    isStartingRef.current = true;
+    setConnecting(true);
     try {
       setStatus("Connecting...");
-      setTranscript([]);
+      clearBotCaption();
 
       if (headRef.current && headRef.current.audioCtx && headRef.current.audioCtx.state === 'suspended') {
         await headRef.current.audioCtx.resume();
@@ -335,8 +458,11 @@ Your goal is to assist visitors in registering themselves to visit residents of 
       console.error("[useAssistant] Start failed:", err);
       setStatus("Error: " + (err.message || "Connection failed"));
       stop();
+    } finally {
+      isStartingRef.current = false;
+      setConnecting(false);
     }
-  }, [connectToGemini, connectToAppServer, startMicrophone, stop, headRef]);
+  }, [connectToGemini, connectToAppServer, startMicrophone, stop, headRef, active, clearBotCaption]);
 
   const AudioProcessor_base64ToUint8Array = (base64) => {
     const binaryString = window.atob(base64);
@@ -345,14 +471,16 @@ Your goal is to assist visitors in registering themselves to visit residents of 
     return bytes;
   };
 
-  return { 
-    start, 
-    stop, 
-    status, 
-    transcript, 
-    volume, 
-    active, 
+  return {
+    start,
+    stop,
+    status,
+    caption,                 // streaming bot subtitle (string, may be "")
+    userUtterance,           // streaming user speech (for intent detection)
+    volume,
+    active,
+    connecting,              // true between user tap and first audio packet
     sessionId: sessionIdRef.current,
-    analyser
+    analyser,
   };
 }
