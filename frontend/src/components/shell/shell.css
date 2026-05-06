@@ -158,44 +158,39 @@
  * line length bounded; here we just style the typography & positioning.
  * ---------------------------------------------------------------------- */
 .caption-stream {
+  /* Movie-subtitle layer: pinned to the bottom of the avatar card (i.e.
+   * just above the action-dock). Almost full bleed — only 10px gutter on
+   * either side, as requested. */
   position: absolute;
-  left: 50%;
-  /* Sit clearly ABOVE the dock + its 56-px fade gradient. Using the bottom
-   * of the visible viewport with a generous offset prevents any overlap
-   * with the action-dock's translucent panel. */
-  bottom: calc(var(--footer-h) + var(--dock-min-h) + 32px);
-  /* Bump above the dock (z:5) and its ::before gradient so caption can't be
-   * tinted out by the cream fade. */
+  left: 10px;
+  right: 10px;
+  bottom: calc(var(--footer-h) + var(--dock-min-h) + 8px);
   z-index: 6;
-  width: min(78%, 820px);
-  transform: translateX(-50%);
   pointer-events: none;
-  text-align: center;
   display: flex;
   justify-content: center;
 }
 
 .caption-line {
   /* --------------------------------------------------------------------
-   *  Movie-subtitle plate. Strict 2-line cap, fixed plate width range,
-   *  positioned bottom-center over the avatar. Older words are clipped
-   *  in JS (CaptionStream tail-window), so no end-ellipsis here.
+   *  Strict 2-line cap. We use plain block + max-height (NOT -webkit-box
+   *  line-clamp) so the plate never adds a horizontal "…" ellipsis when
+   *  the text overflows — the JS tail-window already keeps the string
+   *  short, so we want any rare overflow to be invisibly clipped, never
+   *  ellipsised mid-word.
    * -------------------------------------------------------------------- */
   --cap-fz: 18px;
   --cap-lh: 1.35;
   --cap-lines: 2;
 
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--cap-lines);
-  line-clamp: var(--cap-lines);
-  overflow: hidden;
-  text-overflow: clip;
-
+  display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: calc(var(--cap-fz) * var(--cap-lh) * var(--cap-lines) + 20px);
-  padding: 8px 18px;
-  border-radius: 8px;
+  max-height: calc(var(--cap-fz) * var(--cap-lh) * var(--cap-lines) + 18px);
+  overflow: hidden;
+  padding: 9px 20px;
+  border-radius: 10px;
+  box-sizing: border-box;
 
   /* Netflix / CC-style: dark translucent plate, white text, soft shadow.
    * Reads on both warm-cream (day) and graphite (night) backgrounds. */
@@ -210,9 +205,11 @@
   letter-spacing: 0.005em;
   text-align: center;
   text-wrap: balance;
+  word-break: break-word;
+  hyphens: auto;
 
   animation: captionFade var(--dur-fast) var(--ease-linear);
-  transition: opacity var(--dur-base) var(--ease-linear), max-height var(--dur-base) var(--ease-linear);
+  transition: opacity var(--dur-base) var(--ease-linear);
 }
 
 @media (min-width: 1080px) { .caption-line { --cap-fz: 20px; } }
@@ -236,12 +233,13 @@
 /* Audio-only mode hides the caption entirely */
 [data-mode="audio-only"] .caption-stream { display: none; }
 
-/* On wide-landscape kiosks the caption belongs over the avatar half only.
- * (The dock takes the right half; we only have the left half to play with.) */
+/* On wide-landscape kiosks the dock takes the right half, so the caption
+ * sits over the LEFT half (the avatar). Same 10-px gutter convention. */
 @media (orientation: landscape) and (min-aspect-ratio: 16/10) {
   .caption-stream {
-    left: 25%;
-    width: min(40%, 600px);
+    left: 10px;
+    right: auto;
+    width: calc(50% - 20px);
     bottom: calc(var(--footer-h) + 24px);
   }
 }

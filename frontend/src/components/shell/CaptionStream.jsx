@@ -21,13 +21,12 @@ import React, { useEffect, useRef, useState } from 'react';
  */
 
 /**
- * Tail-window size. The Gemini bot is verbose, so we always clip to the most
- * recent N characters (cut on a word boundary so we never split a word).
- * 70 keeps the plate to ~2 lines at the .caption-line type scale on a
- * portrait kiosk. Older words simply drop off the start as new ones arrive
- * — same convention as movie / live-TV subtitles.
+ * Tail-window size. The plate is near-full-width with a strict 2-line CSS
+ * cap, so we generously allow ~110 chars before older words drop off the
+ * start (~2 short subtitle lines). Cuts on a word boundary so we never
+ * split a word — same convention as movie / live-TV subtitles.
  */
-const MAX_CHARS = 70;
+const MAX_CHARS = 110;
 
 const isCleanCaption = (text) => {
   const s = String(text || '').trim();
