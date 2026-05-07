@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import ActionDock from '../shell/ActionDock';
 import { Button, Progress, PulseDot } from '../ui';
@@ -58,22 +58,31 @@ export function LobbyHandoffSplash({
   const totalSec = Math.round(durationMs / 1000);
   const [secondsLeft, setSecondsLeft] = useState(totalSec);
 
+  // Latest-onComplete via ref so we don't restart the timer when the parent
+  // re-renders with a fresh inline callback. Without this, the effect's deps
+  // change every frame (parent re-renders on every audio volume tick) and
+  // the countdown resets to its starting value indefinitely.
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
+
   useEffect(() => {
     const startedAt = Date.now();
+    let raf;
+    let done = false;
     const tick = () => {
       const elapsed = Date.now() - startedAt;
       const remain = Math.max(0, durationMs - elapsed);
       const sec = Math.ceil(remain / 1000);
       setSecondsLeft(sec);
       if (remain <= 0) {
-        onComplete?.();
+        if (!done) { done = true; onCompleteRef.current?.(); }
         return;
       }
       raf = requestAnimationFrame(tick);
     };
-    let raf = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [durationMs, onComplete]);
+  }, [durationMs]);
 
   // SVG ring geometry
   const SIZE = 132;

@@ -232,8 +232,8 @@ function AppInner() {
         try { await videoRef.current.play(); } catch (e) { /* ignore play interruption */ }
       }
 
-      // Countdown 3 → 2 → 1 (purely visual; matches the existing 3s exposure wait)
-      for (let n = 3; n >= 1; n--) {
+      // Countdown 5 → 4 → 3 → 2 → 1 (purely visual exposure wait)
+      for (let n = 5; n >= 1; n--) {
         setCaptureCount(n);
         await new Promise(r => setTimeout(r, 1000));
       }
