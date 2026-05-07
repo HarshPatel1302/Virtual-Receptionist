@@ -48,3 +48,6 @@ avatar/dist/
 /*.jpeg
 /*.svg
 /*.gif
+
+# Next.js build artefacts
+.next/
