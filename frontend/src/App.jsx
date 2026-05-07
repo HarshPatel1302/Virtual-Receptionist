@@ -212,14 +212,16 @@ function AppInner() {
       });
 
       dispatch({ type: 'CAPTURE_OK' });
-      // Move automatically through the post-capture flow:
-      setTimeout(() => dispatch({ type: 'NOTIFY_DONE' }), 1800);
-      // Auto-approve simulation: reception backend would push APPROVED via socket.
-      setTimeout(() => dispatch({ type: 'APPROVED', payload: {
-        visitor: v.name,
-        host:    m.name,
-        validUntil: new Date(Date.now() + 8*3600*1000).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }),
-      }}), 6000);
+      // The receptionist has just told the visitor to wait in the lobby /
+      // expect an SMS. Give them 3 s to register the message, then tear
+      // down the Gemini session cleanly and reload so the kiosk is back at
+      // ATTRACT for the next visitor. Order matters: stop() before reload()
+      // so the Gemini + relay WS send a graceful close and the mic / audio
+      // context / avatar lipsync are released before the page wipes state.
+      setTimeout(() => {
+        try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
+        window.location.reload();
+      }, 3000);
     } catch (err) {
       console.error('Registration error:', err);
       dispatch({ type: 'ERROR', payload: err.message || 'Registration failed' });
@@ -303,6 +305,10 @@ function AppInner() {
     currentHeadRef,
     handleToolResult,
   );
+  // Ref mirror so handleRegistration (useCallback with no deps) can call the
+  // latest assistant.stop() without rebuilding the callback identity.
+  const assistantRef = useRef(null);
+  useEffect(() => { assistantRef.current = assistant; }, [assistant]);
 
   // Auth expiry → drop to Login
   useEffect(() => {
