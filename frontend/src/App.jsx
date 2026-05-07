@@ -1,6 +1,7 @@
 import React, {
   useRef, useState, useEffect, useCallback, useReducer,
 } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 
 import Login from './features/auth/Login';
 import { useAssistant } from './features/assistant/useAssistant';
@@ -22,7 +23,7 @@ import { IdleAttract } from './components/screens/PreEngagement';
 import { LiveVoice } from './components/screens/Conversation';
 import { ConfirmResident, Disambiguation, ResidentNotFound } from './components/screens/Resolution';
 import { BiometricFrame, PhotoRetake } from './components/screens/Capture';
-import { NotificationSending, AwaitingApproval, AccessGranted, PoliteExit, QrPassCard } from './components/screens/Finalize';
+import { NotificationSending, AwaitingApproval, AccessGranted, PoliteExit, QrPassCard, LobbyHandoffSplash } from './components/screens/Finalize';
 import {
   OfflineBanner, ErrorCard, PanicConfirm, AfterHoursAttract, AdminOverlay,
 } from './components/screens/Edge';
@@ -109,29 +110,74 @@ function AppInner() {
   const canvasRef = useRef(null);
   const currentHeadRef = useRef(null);
   const idleTimerRef = useRef(null);
-  // Single-fire guard for the post-lobby auto-close. Both the photo-success
-  // path (handleRegistration) and the closing-phrase fail-safe (caption
-  // watcher below) call endSession(); whichever lands first wins, the other
-  // becomes a no-op. Prevents double-scheduled reloads / double stop().
+  // Single-fire guard for the post-lobby auto-close.
   const sessionEndingRef = useRef(false);
+  // Goes true once handleRegistration has finished ALL the post-capture
+  // network work (image upload + DB writes + FCM notification). Critical:
+  // we must NOT reload until this is true, otherwise the in-flight FCM /
+  // SMS request gets aborted and the host never receives the notification.
+  // The bot says "wait in the lobby" before any of that is done — so the
+  // closing-phrase fail-safe waits for this flag (or a 15 s grace).
+  const photoFlowDoneRef = useRef(false);
+  // Splash visibility: true when handleRegistration has finished and we're
+  // showing the "Thank you, please wait in the lobby" screen with the 5 s
+  // visible countdown. Drives the LobbyHandoffSplash.
+  const [showLobbySplash, setShowLobbySplash] = useState(false);
   // Ref mirror for the assistant so handleRegistration (useCallback with
   // empty deps) can call the latest assistant.stop() without rebuilding.
-  // Declared up here so endSession can be defined before handleRegistration
-  // (handleRegistration's deps include endSession). Synced in an effect
-  // immediately after the useAssistant() call below.
   const assistantRef = useRef(null);
 
-  // Single source of truth for ending the visitor session: 3-second hold so
-  // the visitor can read "wait in the lobby", then teardown + reload.
-  // Idempotent — sessionEndingRef makes the second caller a no-op.
+  /**
+   * endSession — single source of truth for ending the visitor session.
+   * Idempotent; the second caller becomes a no-op.
+   *
+   * The hard rule: we MUST NOT call window.location.reload() while photo
+   * upload / FCM is still in flight, or the host never gets notified.
+   * So this runs in two phases:
+   *   1) Wait for photoFlowDoneRef (or 15 s grace if it never lands) —
+   *      this is the "everything that needed to happen, happened" gate.
+   *   2) Show the LobbyHandoffSplash (premium thank-you + 5 s countdown
+   *      ring). The splash itself calls back when the countdown ends, at
+   *      which point we stop() and reload().
+   */
   const endSession = useCallback((reason) => {
     if (sessionEndingRef.current) return;
     sessionEndingRef.current = true;
-    console.log('[App] endSession scheduled:', reason);
-    setTimeout(() => {
-      try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
-      window.location.reload();
-    }, 3000);
+    console.log('[App] endSession requested:', reason);
+
+    const showSplashAndReload = () => {
+      setShowLobbySplash(true);
+      // Belt-and-suspenders: even if the splash's onComplete somehow
+      // doesn't fire (component unmount, render error), guarantee a reload
+      // 6 s after we showed the splash. The splash's own visible timer is
+      // 5 s — this is just a safety net.
+      setTimeout(() => {
+        try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
+        window.location.reload();
+      }, 6000);
+    };
+
+    if (photoFlowDoneRef.current) {
+      showSplashAndReload();
+      return;
+    }
+    // Photo flow still running — poll briefly. Cap at 15 s so a stuck
+    // backend can't hang the kiosk.
+    const startedAt = Date.now();
+    const poll = () => {
+      if (photoFlowDoneRef.current) {
+        console.log('[App] photo flow complete; showing splash');
+        showSplashAndReload();
+        return;
+      }
+      if (Date.now() - startedAt >= 15000) {
+        console.warn('[App] photo flow grace expired (15s); showing splash anyway');
+        showSplashAndReload();
+        return;
+      }
+      setTimeout(poll, 250);
+    };
+    setTimeout(poll, 250);
   }, []);
 
   // ------------------------------------------------------------------ HELPERS
@@ -170,6 +216,12 @@ function AppInner() {
         residentName: m.name    || '',
       });
 
+      // Move state machine into BIOMETRIC so the BiometricFrame overlay is
+      // the canonical "now capturing" UI (rather than just isCapturing).
+      // After capture we dispatch CAPTURE_OK to transition into NOTIFY,
+      // which renders the LobbyHandoffSplash with its 5 s countdown.
+      dispatch({ type: 'GO_BIOMETRIC', payload: v });
+
       currentHeadRef.current?.playGesture?.('thumbup', 3);
 
       const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
@@ -199,7 +251,9 @@ function AppInner() {
       if (!blob) throw new Error('Failed to capture image');
       try { setThumbUrl(URL.createObjectURL(blob)); } catch {}
 
+      console.log('[App] uploading visitor image…');
       const filePath = await uploadVisitorImage(blob, v.mobile);
+      console.log('[App] image uploaded:', filePath);
 
       const memberDetails = [{
         name:           m.name           || '',
@@ -210,6 +264,7 @@ function AppInner() {
         mobile_number:  m.mobile_number  || m.member_mobile_number || '',
       }];
 
+      console.log('[App] creating visitor entry…');
       const visitorId = await createVisitorEntry({
         visitor_name:   v.name,
         visitor_mobile: v.mobile,
@@ -217,7 +272,9 @@ function AppInner() {
         coming_from:    v.coming_from || 'Guest',
         purpose:        v.purpose,
       });
+      console.log('[App] visitor entry created:', visitorId);
 
+      console.log('[App] writing visitor log…');
       const logData = await addVisitorLog({
         visitor_id:     visitorId,
         visitor_name:   v.name,
@@ -226,7 +283,9 @@ function AppInner() {
         coming_from:    v.coming_from || 'Guest',
         member_details: memberDetails,
       });
+      console.log('[App] visitor log written');
 
+      console.log('[App] sending FCM/SMS notification to host…');
       await sendFcmNotification({
         ...logData,
         visitor_id:     visitorId,
@@ -234,11 +293,16 @@ function AppInner() {
         visitor_mobile: v.mobile,
         member_details: memberDetails,
       });
+      console.log('[App] FCM/SMS notification dispatched');
+
+      // Mark photo flow complete BEFORE transitioning state — endSession's
+      // poll will see this and proceed without waiting the full 15 s grace.
+      photoFlowDoneRef.current = true;
 
       dispatch({ type: 'CAPTURE_OK' });
       // Route through endSession() so the closing-phrase watcher can't
       // double-schedule. Whichever path arrives first wins.
-      endSession('photo capture + upload succeeded');
+      endSession('photo capture + uploads + FCM all succeeded');
     } catch (err) {
       console.error('Registration error:', err);
       dispatch({ type: 'ERROR', payload: err.message || 'Registration failed' });
@@ -327,17 +391,30 @@ function AppInner() {
   // session.
   useEffect(() => { assistantRef.current = assistant; }, [assistant]);
 
-  // Fail-safe: if the bot has spoken its closing line ("wait in the lobby"
-  // / "notifying your host"), end the session even when the photo flow
-  // didn't reach handleRegistration's CAPTURE_OK dispatch (camera denied,
-  // upload failed, FCM 4xx, etc.). The receptionist won't say this phrase
-  // anywhere else in the flow per the system prompt.
+  // Fail-safe (NOT eager): the bot says "wait in the lobby" within ~3 s of
+  // register_visitor returning success — but at that point handleRegistration
+  // hasn't even finished the photo countdown, let alone uploaded the image
+  // or sent FCM. If we end the session immediately we abort all those
+  // requests and the host never gets the notification.
+  //
+  // So this watcher SCHEDULES a delayed fail-safe (15 s after first detection).
+  // In the happy path, handleRegistration completes its API calls and calls
+  // endSession() itself, which sessionEndingRef-guards out the fail-safe
+  // when it fires. In the failure path (camera denied, upload 5xx, FCM 4xx),
+  // the fail-safe rescues the kiosk after 15 s.
+  const closingPhraseTimerRef = useRef(null);
   useEffect(() => {
     if (sessionEndingRef.current) return;
+    if (closingPhraseTimerRef.current) return; // already armed
     if (!assistant.caption) return;
     if (/\bwait in the lobby\b/i.test(assistant.caption)
         || /\bnotifying your host\b/i.test(assistant.caption)) {
-      endSession('closing-phrase detected in caption');
+      console.log('[App] Closing phrase detected; arming 15 s fail-safe');
+      closingPhraseTimerRef.current = setTimeout(() => {
+        if (!sessionEndingRef.current) {
+          endSession('closing-phrase fail-safe (handleRegistration did not complete in 15 s)');
+        }
+      }, 15000);
     }
   }, [assistant.caption, endSession]);
 
@@ -498,7 +575,23 @@ function AppInner() {
         );
 
       case STATES.NOTIFY:
-        return <NotificationSending residentName={visitorData.residentName} />;
+        // The premium "Thank you, please wait in the lobby" splash with the
+        // visible 5 s countdown ring. onComplete fires once the ring hits
+        // zero — at which point we stop() and reload(). Two safety nets:
+        // endSession's own 6 s belt-and-suspenders timer, and the splash's
+        // internal countdown, are aligned so the visitor gets exactly one
+        // graceful close.
+        return (
+          <LobbyHandoffSplash
+            visitorName={visitorData.visitorName}
+            hostName={visitorData.residentName}
+            durationMs={5000}
+            onComplete={() => {
+              try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
+              window.location.reload();
+            }}
+          />
+        );
 
       case STATES.AWAITING:
         return <AwaitingApproval residentName={visitorData.residentName} />;
@@ -576,16 +669,42 @@ function AppInner() {
         onInit={handleInit}
         avatarOptions={{ cameraView: 'upper', lipsyncModules: ['en'] }}
       >
-        {isCapturing && (
-          <BiometricFrame
-            videoRef={videoRef}
-            count={captureCount}
-            caption="Look at me — capturing in"
-          />
-        )}
+        <AnimatePresence>
+          {isCapturing && (
+            <motion.div
+              key="biometric"
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              style={{ position: 'absolute', inset: 0 }}
+            >
+              <BiometricFrame
+                videoRef={videoRef}
+                count={captureCount}
+                caption="Look at me — capturing in"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </AvatarStage>
 
-      {renderDock()}
+      {/* Premium screen-to-screen transitions. We key on `current` so each
+          state transition fades/slides through. mode="wait" ensures the
+          old screen finishes its exit animation before the new one mounts —
+          eliminates the cross-fade flicker that was making the kiosk feel
+          jumpy on a 60 Hz panel. */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={current}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {renderDock()}
+        </motion.div>
+      </AnimatePresence>
 
       {/* Caption rendered at shell level (NOT inside AvatarStage) so it's
           always anchored to the full viewport — independent of any layout

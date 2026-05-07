@@ -173,6 +173,20 @@ export function kioskReducer(state, event) {
         return { current: STATES.LIVE, context: { ...context, resident: event.payload, candidates: [] } };
       }
       if (t === 'DISAMBIG_CANCEL') return { current: STATES.LIVE, context: { ...context, candidates: [] } };
+      // Re-search: when the visitor says "these aren't right, I meant ..."
+      // and the bot calls find_member again, we must REPLACE the candidates
+      // shown — not stack the old ones. Three sub-cases:
+      if (t === 'RESIDENT_MULTI') {
+        // Different name returned multiple matches — refresh the picker.
+        return { current: STATES.DISAMBIG, context: { ...context, candidates: event.payload || [], resident: null } };
+      }
+      if (t === 'RESIDENT_FOUND') {
+        // Different name resolved cleanly — drop the picker, mark resident.
+        return { current: STATES.LIVE, context: { ...context, resident: event.payload, candidates: [] } };
+      }
+      if (t === 'RESIDENT_MISS') {
+        return { current: STATES.NOT_FOUND, context: { ...context, candidates: [] } };
+      }
       break;
 
     case STATES.NOT_FOUND:

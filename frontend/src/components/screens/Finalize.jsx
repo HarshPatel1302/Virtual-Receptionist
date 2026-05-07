@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import ActionDock from '../shell/ActionDock';
 import { Button, Progress, PulseDot } from '../ui';
 import {
@@ -14,7 +15,7 @@ import {
  * Finalize screens (G3 → G7).
  * ========================================================================= */
 
-/** G3 — Sending notification */
+/** G3 — Sending notification (legacy, kept for QR / cab modes) */
 export function NotificationSending({ residentName }) {
   return (
     <ActionDock
@@ -24,6 +25,172 @@ export function NotificationSending({ residentName }) {
       <Progress />
       <p className="dock-sub">This usually takes a couple of seconds.</p>
     </ActionDock>
+  );
+}
+
+/**
+ * G3 (visitor flow) — LobbyHandoffSplash
+ *
+ * Full-bleed premium thank-you screen shown after the photo has been
+ * captured + uploaded and the bot has spoken its closing line. Replaces
+ * the old NOTIFY → AWAITING → GRANTED/PASS chain for the visitor flow.
+ *
+ * Anatomy (top to bottom):
+ *   1. Animated checkmark icon (scale spring on mount)
+ *   2. "Thank you for visiting." headline
+ *   3. Sub-line crediting the host + the lobby instruction
+ *   4. SVG circular ring counting down `durationMs` to zero — both visual
+ *      ring sweep and a numeric "5 · 4 · 3 · 2 · 1" inside it
+ *
+ * The component is purely visual: the actual session-end timer lives in
+ * App.jsx (endSession). We just show a synchronized visual, calling
+ * `onComplete` exactly once when the ring reaches zero so the parent can
+ * trigger the reload at the same moment.
+ */
+export function LobbyHandoffSplash({
+  hostName,
+  visitorName,
+  durationMs = 5000,
+  onComplete,
+}) {
+  const totalSec = Math.round(durationMs / 1000);
+  const [secondsLeft, setSecondsLeft] = useState(totalSec);
+
+  useEffect(() => {
+    const startedAt = Date.now();
+    const tick = () => {
+      const elapsed = Date.now() - startedAt;
+      const remain = Math.max(0, durationMs - elapsed);
+      const sec = Math.ceil(remain / 1000);
+      setSecondsLeft(sec);
+      if (remain <= 0) {
+        onComplete?.();
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    let raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [durationMs, onComplete]);
+
+  // SVG ring geometry
+  const SIZE = 132;
+  const STROKE = 5;
+  const R = (SIZE - STROKE) / 2;
+  const C = 2 * Math.PI * R;
+
+  return (
+    <motion.div
+      className="lobby-splash"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+      style={{
+        position: 'absolute', inset: 0,
+        display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center',
+        gap: 'var(--sp-5)',
+        background: 'radial-gradient(ellipse at center, rgba(255,255,255,0.04), transparent 70%)',
+        pointerEvents: 'none',
+        textAlign: 'center',
+        padding: 'var(--sp-6)',
+      }}
+    >
+      {/* 1. Checkmark badge */}
+      <motion.div
+        initial={{ scale: 0.6, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ delay: 0.05, type: 'spring', stiffness: 260, damping: 22 }}
+        style={{
+          width: 88, height: 88, borderRadius: '50%',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(60, 168, 110, 0.14)',
+          border: '1px solid rgba(60, 168, 110, 0.55)',
+          color: 'var(--success, #3CA86E)',
+          boxShadow: '0 0 0 8px rgba(60, 168, 110, 0.06)',
+        }}
+      >
+        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={44} strokeWidth={1.5} />
+      </motion.div>
+
+      {/* 2 + 3. Headline + sub */}
+      <motion.div
+        initial={{ y: 12, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.18, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        style={{ maxWidth: 560 }}
+      >
+        <div style={{
+          fontSize: 'var(--fs-h1, 34px)',
+          fontWeight: 600, letterSpacing: '-0.01em',
+          color: 'var(--fg, #f5f5f4)',
+          marginBottom: 'var(--sp-3)',
+        }}>
+          {visitorName ? `Thank you, ${visitorName}.` : 'Thank you for visiting.'}
+        </div>
+        <div style={{
+          fontSize: 'var(--fs-body, 17px)',
+          color: 'var(--fg-muted, rgba(245,245,244,0.72))',
+          lineHeight: 1.5,
+        }}>
+          {hostName
+            ? <>We've notified <strong style={{ color: 'var(--fg)' }}>{hostName}</strong>. Please wait in the lobby — they'll be with you shortly.</>
+            : <>We've notified your host. Please wait in the lobby — they'll be with you shortly.</>}
+        </div>
+      </motion.div>
+
+      {/* 4. Visible countdown ring */}
+      <motion.div
+        initial={{ scale: 0.92, opacity: 0 }}
+        animate={{ scale: 1,    opacity: 1 }}
+        transition={{ delay: 0.32, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        style={{ position: 'relative', width: SIZE, height: SIZE }}
+        aria-label={`Closing in ${secondsLeft} seconds`}
+      >
+        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+          {/* track */}
+          <circle
+            cx={SIZE / 2} cy={SIZE / 2} r={R}
+            fill="none"
+            stroke="rgba(245,245,244,0.10)"
+            strokeWidth={STROKE}
+          />
+          {/* sweep — animates from full to empty over durationMs */}
+          <motion.circle
+            cx={SIZE / 2} cy={SIZE / 2} r={R}
+            fill="none"
+            stroke="var(--accent, #C96342)"
+            strokeWidth={STROKE}
+            strokeLinecap="round"
+            initial={{ strokeDashoffset: 0 }}
+            animate={{ strokeDashoffset: C }}
+            transition={{ duration: durationMs / 1000, ease: 'linear' }}
+            style={{
+              strokeDasharray: C,
+              transform: `rotate(-90deg)`,
+              transformOrigin: '50% 50%',
+            }}
+          />
+        </svg>
+        {/* numeric center */}
+        <motion.div
+          key={secondsLeft}
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1,    opacity: 1 }}
+          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            position: 'absolute', inset: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 38, fontWeight: 600,
+            fontVariantNumeric: 'tabular-nums',
+            color: 'var(--fg, #f5f5f4)',
+          }}
+        >
+          {secondsLeft}
+        </motion.div>
+      </motion.div>
+    </motion.div>
   );
 }
 

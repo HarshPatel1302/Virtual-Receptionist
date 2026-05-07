@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import ActionDock from '../shell/ActionDock';
 import { Button, Field, OtpInput, Stepper, TouchKeyboard, Tag } from '../ui';
 import {
@@ -161,23 +162,48 @@ export function GroupStepper({ value = 1, onChange, onContinue, onSkip }) {
 export function BiometricFrame({ videoRef, count, caption }) {
   return (
     <div className="bio-overlay" role="dialog" aria-label="Biometric capture">
-      <div className="bio-frame">
+      {/* Subtle scale-in for the reticle on mount; the corner-marks animate
+          out via CSS easing — kept tasteful, not theatrical. */}
+      <motion.div
+        className="bio-frame"
+        initial={{ scale: 0.94, opacity: 0 }}
+        animate={{ scale: 1,    opacity: 1 }}
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+      >
         <video ref={videoRef} autoPlay muted playsInline />
         <span className="bio-corner tl" />
         <span className="bio-corner tr" />
         <span className="bio-corner bl" />
         <span className="bio-corner br" />
-      </div>
+      </motion.div>
 
-      <div className="bio-caption">
+      <motion.div
+        className="bio-caption"
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15, duration: 0.35 }}
+      >
         {caption || 'Look at me — capturing in'}
-      </div>
+      </motion.div>
 
-      {typeof count === 'number' && count > 0 && (
-        <div className="bio-counter" aria-live="assertive">
-          {count}
-        </div>
-      )}
+      {/* Numbers pulse in/out as `count` changes — each digit is its own
+          motion.div keyed on the value so AnimatePresence can sequence them.
+          Spring tuned to feel snappy (not floaty) for kiosk presentation. */}
+      <AnimatePresence mode="wait">
+        {typeof count === 'number' && count > 0 && (
+          <motion.div
+            key={count}
+            className="bio-counter"
+            aria-live="assertive"
+            initial={{ scale: 0.55, opacity: 0 }}
+            animate={{ scale: 1,    opacity: 1 }}
+            exit={{    scale: 1.4,  opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+          >
+            {count}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
