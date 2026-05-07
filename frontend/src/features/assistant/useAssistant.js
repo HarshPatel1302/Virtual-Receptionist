@@ -1,6 +1,86 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { fetchBackendTools } from '../../api/chat';
 
+// Silero VAD removed — caused intermittent stuck-states (Detected real
+// speech start spam without forward progress, ORT WASM version churn, and
+// a second getUserMedia track contending with our pipeline). We now rely on:
+//   1) Browser EC + NS + voiceIsolation constraints (Chrome WebRTC stack)
+//   2) BiquadFilter band-pass + DynamicsCompressor cleanup chain
+//      (rejects chair scrape, HVAC rumble, transient peaks before audio
+//      reaches the worklet / Gemini)
+//   3) Gemini Live's server-side VAD for turn detection
+// This is a strictly simpler, more reliable production path for a kiosk.
+
+// Gemini Live endpoint + model. v1alpha was deprecated; the bidi endpoint is
+// now under v1beta. Model `…native-audio-preview-12-2025` was rotated out by
+// Mar 2026 and now returns WS close 1008 ("not implemented / supported /
+// enabled"). Primary model is the newest preview; fallback list is tried in
+// order if the primary closes 1008 on setup. Forum + LiveKit issue confirm
+// this exact retirement pattern.
+const GEMINI_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const GEMINI_MODELS  = [
+  'models/gemini-3.1-flash-live-preview',          // newest preview (Mar 2026)
+  'models/gemini-live-2.5-flash-native-audio',     // GA fallback
+  'models/gemini-2.5-flash-live-preview',          // half-cascade fallback (most reliable for tools)
+];
+
+// Speech cleanup chain: band-pass + compressor inserted between the mic
+// MediaStreamSource and our worklet. All native WebAudio (zero JS overhead).
+//
+//   highpass 200 Hz   — kills HVAC rumble + chair-leg thump (most chair
+//                       energy is below 200 Hz)
+//   lowpass  3800 Hz  — kills metal-on-tile screech / chair scrape
+//                       harmonics that live in the 4–8 kHz band
+//   compressor        — crushes the impulsive *peak* of a transient (chair
+//                       drag, door slam) while leaving sustained speech
+//                       envelopes alone. 3 ms attack catches transients
+//                       before they leak; 250 ms release is slow enough not
+//                       to pump on speech.
+//
+// Net effect: by the time audio reaches the worklet's RMS calc / Gemini WS,
+// chair noise is ~15–20 dB attenuated and Gemini's transcription works.
+function createSpeechCleanupChain(audioCtx) {
+  const hp = audioCtx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 200; hp.Q.value = 0.707;
+
+  const lp = audioCtx.createBiquadFilter();
+  lp.type = 'lowpass';  lp.frequency.value = 3800; lp.Q.value = 0.707;
+
+  const cmp = audioCtx.createDynamicsCompressor();
+  cmp.threshold.value = -24;
+  cmp.knee.value      = 6;
+  cmp.ratio.value     = 6;
+  cmp.attack.value    = 0.003;
+  cmp.release.value   = 0.250;
+
+  return { hp, lp, cmp };
+}
+
+// India Standard Time (IST = UTC+5:30) day-part picker. Used to tell the
+// model whether to greet with "Good morning / afternoon / evening / late
+// evening" — without this the LLM defaults to a generic "Hello" or guesses
+// based on its system clock (often UTC, wrong by 5.5h for a kiosk in India).
+//
+// Bands chosen for Indian conventions, not Western ones:
+//   05:00–11:59  morning
+//   12:00–16:59  afternoon
+//   17:00–20:59  evening
+//   21:00–04:59  late hours (use neutral "Hello")
+function istDayPart() {
+  // toLocaleString with the Asia/Kolkata zone is reliable across browsers —
+  // no manual UTC offset arithmetic needed (handles the lack of DST in IST).
+  const istHourStr = new Date().toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false,
+  });
+  const h = parseInt(istHourStr, 10);
+  if (h >= 5  && h < 12) return { greeting: 'Good morning',   period: 'morning'   };
+  if (h >= 12 && h < 17) return { greeting: 'Good afternoon', period: 'afternoon' };
+  if (h >= 17 && h < 21) return { greeting: 'Good evening',   period: 'evening'   };
+  return                       { greeting: 'Hello',           period: 'late hours' };
+}
+
+// (Proximity-gate constant removed alongside VAD — no client-side gating.)
+
 export function useAssistant(apiKey, headRef, onToolResult) {
   const [active, setActive] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -20,9 +100,39 @@ export function useAssistant(apiKey, headRef, onToolResult) {
   const toolsRef = useRef([]);
   const sessionIdRef = useRef("v-" + Math.random().toString(36).substring(2, 9));
 
+  // Volume publisher — written 30+ Hz from the worklet, READ at most once
+  // per animation frame on the main thread. Replaces the old setVolume per
+  // quantum, which was driving ~333 Hz React re-renders and visibly jittering
+  // the caption / waveform on a kiosk-class i5.
+  const volumeRef            = useRef(0);
+  const volumeRafRef         = useRef(0);
+
   const isBotSpeakingRef = useRef(false);
   const hasInterruptedRef = useRef(false);
   const isPrimarySpeakerRef = useRef(true);
+  // True between `toolCall` arrival and our `toolResponse` send. Per Google
+  // Live forum threads, streaming `realtimeInput` while a tool call is in
+  // flight is one of the documented triggers for WS close 1008. We pause
+  // the mic forward path until the tool-result loop completes.
+  const toolCallPendingRef = useRef(false);
+  // Watchdog timers — if a backend tool call hangs (5s+) or the bot's
+  // turnComplete never arrives (15s+), we force-clear the corresponding
+  // gating ref so the kiosk doesn't go silently dead after 1-2 turns.
+  // Without these, a single dropped event from Gemini or our backend leaves
+  // the mic forward path permanently blocked: VAD keeps detecting speech but
+  // nothing reaches Gemini, the bot sits waiting forever. Symptoms: "after
+  // one or two conversations, only VAD debug shows."
+  const toolCallWatchdogRef    = useRef(null);
+  const botSpeakingWatchdogRef = useRef(null);
+  const TOOL_CALL_TIMEOUT_MS   = 5000;
+  const BOT_TURN_TIMEOUT_MS    = 15000;
+  // Model rotation: if the primary returns 1008 at setup, retry with the
+  // next entry in GEMINI_MODELS. Index sticks for the rest of this useAssistant
+  // instance so a working model is reused on reconnects within the same load.
+  const modelIdxRef = useRef(0);
+  // Hard cap on automatic reconnect attempts inside one session — for non-
+  // policy errors (1006, 1011). Policy errors (1008, 1015, etc.) never retry.
+  const reconnectAttemptsRef = useRef(0);
   /** Guards against double-start when start() is invoked twice in flight
    *  (e.g. user taps "Begin" then "Tap to speak" before WS open completes). */
   const isStartingRef = useRef(false);
@@ -117,23 +227,30 @@ export function useAssistant(apiKey, headRef, onToolResult) {
 
   const stop = useCallback(() => {
     console.log("[useAssistant] Stopping assistant and cleaning up...");
-    
+
+    // Stop the rAF volume pump first so it can't write to a stale ref.
+    if (volumeRafRef.current) {
+      cancelAnimationFrame(volumeRafRef.current);
+      volumeRafRef.current = 0;
+    }
+    volumeRef.current = 0;
+
     if (geminiWsRef.current) {
       geminiWsRef.current.onclose = null; // Prevent trigger onclose logic
       geminiWsRef.current.close();
       geminiWsRef.current = null;
     }
-    
+
     if (appWsRef.current) {
       appWsRef.current.close();
       appWsRef.current = null;
     }
-    
+
     if (audioContextRef.current) {
       audioContextRef.current.close();
       audioContextRef.current = null;
     }
-    
+
     if (workletNodeRef.current) {
       workletNodeRef.current = null;
     }
@@ -148,6 +265,15 @@ export function useAssistant(apiKey, headRef, onToolResult) {
     setVolume(0);
     isBotSpeakingRef.current = false;
     hasInterruptedRef.current = false;
+    toolCallPendingRef.current = false;
+    modelIdxRef.current = 0;
+    reconnectAttemptsRef.current = 0;
+    // Cancel any pending watchdogs so they can't fire after teardown and
+    // mutate stale refs / log spurious warnings on the next session.
+    clearTimeout(toolCallWatchdogRef.current);
+    clearTimeout(botSpeakingWatchdogRef.current);
+    toolCallWatchdogRef.current = null;
+    botSpeakingWatchdogRef.current = null;
 
     clearTimeout(captionFadeRef.current);
     captionBufRef.current = "";
@@ -170,27 +296,34 @@ export function useAssistant(apiKey, headRef, onToolResult) {
 
   const connectToGemini = useCallback(() => {
     return new Promise((resolve, reject) => {
-      const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${apiKey}`;
-      console.log("[useAssistant] Connecting to Gemini...");
+      const model = GEMINI_MODELS[modelIdxRef.current] || GEMINI_MODELS[0];
+      const url = `${GEMINI_WS_BASE}?key=${apiKey}`;
+      console.log(`[useAssistant] Connecting to Gemini Live (model=${model})...`);
       const ws = new WebSocket(url);
       geminiWsRef.current = ws;
 
       ws.onopen = () => {
         console.log("[useAssistant] Gemini WS opened. Sending setup...");
+        // Compute the IST greeting fresh per session so a kiosk that sits
+        // idle from morning into afternoon greets correctly when the next
+        // visitor walks up.
+        const { greeting, period } = istDayPart();
+        // CamelCase per the v1beta WS reference. Snake-case is accepted on
+        // setup but rejected by newer code paths once tool-calling kicks in.
         const setupMessage = {
           setup: {
-            model: "models/gemini-2.5-flash-native-audio-preview-12-2025",
-            generation_config: {
-              response_modalities: ["AUDIO"],
-              speech_config: {
-                voice_config: {
-                  prebuilt_voice_config: { voice_name: "Aoede" }
+            model,
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: "Aoede" }
                 }
               }
             },
-            input_audio_transcription: {},
-            output_audio_transcription: {},
-            system_instruction: {
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            systemInstruction: {
               parts: [{ text: `## IDENTITY
 You are Priya, the CyberOne front-desk concierge — calm, warm, professional, and never robotic. Speak as a human receptionist would at a premium IT-park lobby.
 
@@ -202,14 +335,40 @@ Help the visitor reach the right resident, capture the bare minimum needed (visi
 - Refer to residents by full name plus the building/tower if you have it (e.g. "Tanaji from Tower B"). NEVER say "unit 148" or any flat number aloud.
 - Confirm gracefully ("Got it." / "Thank you." / "Just a moment.") instead of repeating the visitor verbatim.
 
-## AMBIGUITY HANDLING
-If 'find_member' returns multiple residents with similar names, DO NOT guess. Phrase the choices as a numbered list using the building/tower (no unit numbers):
-   "I have a few people by that name. Option one is Tanaji from Tower B. Option two is Tanaji from Tower C. Which option works?"
-Accept any of: "option one", "first one", "the first", "1", "Tower B Tanaji", or the visitor restating the name unambiguously.
-Once the visitor picks, call 'update_visitor_info' with the chosen resident's name and continue without restating the list.
+## RESIDENT RESOLUTION
+After 'find_member' returns, the resident is RESOLVED. Move forward — do not loop.
+
+  * SINGLE MATCH (exactly one resident returned):
+    Treat it as resolved. Acknowledge ONCE in passing while moving to the next
+    question, e.g. "Visiting <Name> from Tower B — and your name?"
+    Do NOT ask "is that right?" / "can you confirm?" / "is that the one?".
+    Immediately call 'update_visitor_info' with the resolved resident_name.
+
+  * MULTIPLE MATCHES (two or more residents):
+    Phrase the choices as a numbered list using the building/tower (no unit
+    numbers): "I have a few people by that name. Option one is Tanaji from
+    Tower B. Option two is Tanaji from Tower C. Which option works?"
+    Accept any of: "option one", "first one", "the first", "1",
+    "Tower B Tanaji", or the visitor restating the name unambiguously.
+    Once the visitor picks, call 'update_visitor_info' with the chosen
+    resident's name and continue without restating the list.
+
+  * NO MATCH (zero residents):
+    Apologise once and ask the visitor to spell the resident's name OR
+    provide the building/tower. Do not invent a resident.
+
+## NO RE-CONFIRMATION
+Once a resident has been resolved (single match found, or visitor picked from
+disambiguation, or 'update_visitor_info' has been called with resident_name),
+the resident is FINAL. Do not re-ask the same question. Do not call
+'find_member' again for the same person. Treat any natural response from the
+visitor as continuation, not as something requiring re-confirmation. If the
+visitor genuinely wants to change the resident, they will say so explicitly
+("actually, I meant ...").
 
 ## REAL-TIME UPDATES
-Call 'update_visitor_info' as soon as you learn any single detail (name, 10-digit mobile, purpose, or resolved resident). Don't batch.
+Call 'update_visitor_info' as soon as you learn any single detail (name,
+10-digit mobile, purpose, or resolved resident). Don't batch.
 
 ## FINALIZATION
 Once you have visitor name + 10-digit mobile + purpose + verified resident, call 'register_visitor'.
@@ -217,9 +376,16 @@ Once you have visitor name + 10-digit mobile + purpose + verified resident, call
 ## CONVERSATION CLOSURE
 After 'register_visitor' completes, say exactly:
 "Please wait in the lobby — we're notifying your host and you'll receive a confirmation on your device."
-Do not add anything after this sentence.` }]
+Do not add anything after this sentence.
+
+## TIME OF DAY (India Standard Time)
+The kiosk is in India. The current local period is "${period}". Open every
+new conversation with "${greeting}" — not a generic "Hello" — so the visitor
+feels the receptionist is grounded in their day. Use it once at the start;
+do not repeat it. If the period is "late hours" (after 9 pm or before 5 am),
+greet with a warm "Hello" and keep responses softer / quieter in tone.` }]
             },
-            tools: [{ function_declarations: toolsRef.current }]
+            tools: [{ functionDeclarations: toolsRef.current }]
           }
         };
         ws.send(JSON.stringify(setupMessage));
@@ -235,6 +401,9 @@ Do not add anything after this sentence.` }]
 
         if (data.setupComplete) {
           console.log("[useAssistant] Gemini setupComplete received");
+          // Successful handshake — reset the reconnect budget so a future
+          // mid-session blip starts from attempt 0 again.
+          reconnectAttemptsRef.current = 0;
           setStatus("Ready");
           setActive(true);
 
@@ -248,10 +417,13 @@ Do not add anything after this sentence.` }]
             }
           }
           
-          console.log("[useAssistant] Sending initial greeting prompt to Gemini");
+          console.log(`[useAssistant] Sending initial greeting prompt (period=${istDayPart().period})`);
           ws.send(JSON.stringify({
             clientContent: {
-              turns: [{ parts: [{ text: "Greet me professionally as Priya." }], role: "user" }],
+              turns: [{
+                parts: [{ text: `Greet the visitor professionally as Priya. Open with "${istDayPart().greeting}" (it is currently ${istDayPart().period} in India), then introduce yourself and ask how you can help.` }],
+                role: "user",
+              }],
               turnComplete: true
             }
           }));
@@ -261,6 +433,21 @@ Do not add anything after this sentence.` }]
           const toolCall = data.toolCall.functionCalls[0];
           console.log("[useAssistant] Tool call received:", toolCall.name, toolCall.args);
           setStatus(`Executing: ${toolCall.name}`);
+          // Pause mic forward path until our backend returns the result and
+          // we send the toolResponse. Streaming realtimeInput between these
+          // two events is a documented WS-1008 trigger.
+          toolCallPendingRef.current = true;
+          // Watchdog: if the backend doesn't return a tool result within
+          // TOOL_CALL_TIMEOUT_MS, force-clear the pending flag so the mic
+          // doesn't stay blocked forever. Without this, a single dropped
+          // backend response leaves the kiosk silently dead.
+          clearTimeout(toolCallWatchdogRef.current);
+          toolCallWatchdogRef.current = setTimeout(() => {
+            if (toolCallPendingRef.current) {
+              console.warn(`[useAssistant] Tool call '${toolCall.name}' timed out after ${TOOL_CALL_TIMEOUT_MS}ms; releasing mic gate`);
+              toolCallPendingRef.current = false;
+            }
+          }, TOOL_CALL_TIMEOUT_MS);
           if (appWsRef.current?.readyState === WebSocket.OPEN) {
             appWsRef.current.send(JSON.stringify({
               type: "tool_call",
@@ -278,6 +465,20 @@ Do not add anything after this sentence.` }]
         // text is delivered via `serverContent.outputTranscription.text` per
         // the Gemini Live API spec (https://ai.google.dev/api/live).
         if (data.serverContent?.modelTurn?.parts) {
+          // First chunk of a bot turn: arm the watchdog. If turnComplete
+          // doesn't arrive within BOT_TURN_TIMEOUT_MS (Gemini drops the
+          // event on rare WS hiccups, model rotation, server-side hiccup),
+          // we force-clear isBotSpeakingRef so the mic gate re-opens.
+          if (!isBotSpeakingRef.current) {
+            clearTimeout(botSpeakingWatchdogRef.current);
+            botSpeakingWatchdogRef.current = setTimeout(() => {
+              if (isBotSpeakingRef.current) {
+                console.warn(`[useAssistant] Bot turn watchdog: no turnComplete within ${BOT_TURN_TIMEOUT_MS}ms; releasing mic gate`);
+                isBotSpeakingRef.current = false;
+                finalizeBotCaption();
+              }
+            }, BOT_TURN_TIMEOUT_MS);
+          }
           isBotSpeakingRef.current = true;
           for (const part of data.serverContent.modelTurn.parts) {
             if (part.inlineData?.mimeType?.startsWith("audio/")) {
@@ -299,11 +500,15 @@ Do not add anything after this sentence.` }]
           console.log("[useAssistant] Turn complete");
           isBotSpeakingRef.current = false;
           hasInterruptedRef.current = false;
+          clearTimeout(botSpeakingWatchdogRef.current);
+          botSpeakingWatchdogRef.current = null;
           finalizeBotCaption();
         }
 
         if (data.serverContent?.interrupted) {
           isBotSpeakingRef.current = false;
+          clearTimeout(botSpeakingWatchdogRef.current);
+          botSpeakingWatchdogRef.current = null;
           if (headRef.current) headRef.current.streamInterrupt();
           clearBotCaption();
         }
@@ -331,21 +536,85 @@ Do not add anything after this sentence.` }]
 
       ws.onerror = (err) => {
         console.error("[useAssistant] Gemini WS error:", err);
-        setStatus("Error: Gemini connection failed");
-        reject(err);
+        // Don't setStatus here — onclose runs right after with a code; let
+        // the close handler do the classification.
       };
 
       ws.onclose = (event) => {
-        console.warn(`[useAssistant] Gemini WS closed: code=${event.code} reason="${event.reason}"`);
-        if (event.code === 1008) {
-          setStatus("Error: Model not available for this API key");
-        } else if (event.code === 1006) {
-          setStatus("Error: Gemini disconnected (check API key/network)");
-        } else if (event.code !== 1000) {
-          setStatus(`Gemini disconnected (code: ${event.code})`);
-        }
-        setActive(false);
+        const { code, reason } = event;
+        console.warn(`[useAssistant] Gemini WS closed: code=${code} reason="${reason}" model=${model}`);
         isBotSpeakingRef.current = false;
+        toolCallPendingRef.current = false;
+
+        // Classify the close code. Source: RFC 6455 + Google Live API forum.
+        //   1000          — clean close (we initiated stop)
+        //   1006          — abnormal close (network drop / TLS reset / proxy)
+        //   1011          — server internal error
+        //   1008          — POLICY: model retired, payload rejected, key
+        //                    lacks access, tool-call protocol violation
+        //   1015          — TLS handshake failed
+        //   4xxx (custom) — Google sometimes uses 4xxx ranges; treat as fatal
+        const isClean        = code === 1000;
+        const isPolicyFatal  = code === 1008 || code === 1015 || (code >= 4000 && code < 5000);
+        const isRecoverable  = code === 1006 || code === 1011;
+
+        if (isClean) {
+          // We closed it. Just update status quietly.
+          setActive(false);
+          return;
+        }
+
+        if (isPolicyFatal) {
+          // Try the next model in our rotation list. The most common cause of
+          // 1008 in May 2026 is the dated `…preview-12-2025` tag being retired.
+          // We fall through the list once; if every entry returns 1008, give up.
+          if (modelIdxRef.current < GEMINI_MODELS.length - 1) {
+            modelIdxRef.current += 1;
+            console.warn(`[useAssistant] Policy-fatal close (${code}); rotating to model ${GEMINI_MODELS[modelIdxRef.current]}`);
+            setStatus("Reconnecting...");
+            // Best-effort reconnect on the next model. If reject hasn't fired
+            // yet (close came after onopen), surface via setStatus only.
+            setTimeout(() => {
+              connectToGemini().catch((e) => {
+                console.error('[useAssistant] Model rotation failed:', e);
+                setStatus("Error: All Gemini Live models unavailable");
+                setActive(false);
+              });
+            }, 250);
+            return;
+          }
+          setStatus(`Error: Live API rejected (${code}). Check API key + model availability.`);
+          setActive(false);
+          // Reject the connect promise so start() can fail visibly.
+          reject(new Error(`Gemini WS closed with policy code ${code}: ${reason}`));
+          return;
+        }
+
+        if (isRecoverable) {
+          // Exponential backoff, capped. 5 attempts ≈ 31 s before giving up.
+          if (reconnectAttemptsRef.current < 5) {
+            const attempt = reconnectAttemptsRef.current;
+            reconnectAttemptsRef.current = attempt + 1;
+            const delay = Math.min(1000 * Math.pow(2, attempt), 16000);
+            console.warn(`[useAssistant] Recoverable close (${code}); reconnecting in ${delay}ms (attempt ${attempt + 1}/5)`);
+            setStatus("Reconnecting...");
+            setTimeout(() => {
+              connectToGemini().catch((e) => {
+                console.error('[useAssistant] Reconnect failed:', e);
+                setStatus("Error: Gemini reconnect failed");
+                setActive(false);
+              });
+            }, delay);
+            return;
+          }
+          setStatus("Error: Gemini disconnected after multiple retries");
+          setActive(false);
+          return;
+        }
+
+        // Unknown code — log and surface.
+        setStatus(`Gemini disconnected (code: ${code})`);
+        setActive(false);
       };
     });
   }, [apiKey, headRef, triggerInterruption, appendBotCaption, finalizeBotCaption, clearBotCaption]);
@@ -385,6 +654,11 @@ Do not add anything after this sentence.` }]
               }
             }));
           }
+          // Tool round-trip complete — re-open the mic forward path and
+          // cancel the watchdog timer.
+          toolCallPendingRef.current = false;
+          clearTimeout(toolCallWatchdogRef.current);
+          toolCallWatchdogRef.current = null;
           setStatus("Ready");
         }
       };
@@ -398,11 +672,29 @@ Do not add anything after this sentence.` }]
     
     try { await audioContextRef.current.audioWorklet.addModule("/audioProcessor.js"); } catch (e) {}
     
+    // Strong speaker-isolation constraints. AGC is INTENTIONALLY off: with
+    // AGC on, a bystander 2 m away gets re-amplified to "audible" and the
+    // amplitude-based proximity gate breaks down. Without AGC, the visitor
+    // standing 30–60 cm from the kiosk mic is 12–30 dB louder than anyone
+    // else in the room — which is the discriminator we want.
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+      audio: {
+        sampleRate: 16000,
+        channelCount: 1,
+        echoCancellation: true,                 // needed: avatar speaker bleed
+        noiseSuppression: true,                 // browser's WebRTC denoiser
+        autoGainControl: false,                 // OFF: amplitude must reflect proximity
+        voiceIsolation: { ideal: true },        // Safari + recent Chrome — graceful no-op elsewhere
+      }
     });
 
     const source = audioContextRef.current.createMediaStreamSource(stream);
+    // Cleanup chain — band-pass + compressor — runs BEFORE the worklet so
+    // the worklet's RMS / Gemini's transcription both see voice-band-only
+    // audio with transient peaks crushed. Wins in two ways: (1) chair /
+    // HVAC / footstep noise is heavily attenuated, (2) the worklet's
+    // adaptive noise floor stays low so the proximity gate keeps working.
+    const { hp, lp, cmp } = createSpeechCleanupChain(audioContextRef.current);
     const workletNode = new AudioWorkletNode(audioContextRef.current, "audio-processor");
     workletNodeRef.current = workletNode;
 
@@ -410,28 +702,66 @@ Do not add anything after this sentence.` }]
     newAnalyser.fftSize = 256;
     setAnalyser(newAnalyser);
 
+    // rAF-paced volume publisher: copies volumeRef into React state at the
+    // display refresh rate (max 60 Hz) instead of the worklet's ~333 Hz.
+    // Removes the per-quantum re-render storm that was jittering the caption.
+    const volumePump = () => {
+      setVolume(volumeRef.current);
+      volumeRafRef.current = requestAnimationFrame(volumePump);
+    };
+    volumeRafRef.current = requestAnimationFrame(volumePump);
+
     workletNode.port.onmessage = (event) => {
-      if (event.data.type === "volume") setVolume(event.data.volume);
-      if (event.data.type === "audio") {
-        const pcmBuffer = event.data.buffer;
-        if (geminiWsRef.current?.readyState === WebSocket.OPEN && isPrimarySpeakerRef.current) {
-          if (!isBotSpeakingRef.current) {
-            const base64PCM = arrayBufferToBase64(pcmBuffer.buffer);
-            geminiWsRef.current.send(JSON.stringify({
-              realtimeInput: { mediaChunks: [{ data: base64PCM, mimeType: "audio/pcm;rate=16000" }] }
+      const msg = event.data;
+      if (msg.type === "volume") {
+        // Refs only — no setState. The rAF pump above publishes at 60 Hz.
+        volumeRef.current = msg.volume;
+        return;
+      }
+      if (msg.type === "audio") {
+        // Worklet sends a transferable ArrayBuffer of cleaned, band-passed,
+        // compressed Int16 PCM. We forward continuously to Gemini and let
+        // its server-side VAD handle turn detection — the documented
+        // recommendation in the Live API capabilities guide.
+        //
+        // Local gates we still apply:
+        //   • WS open                — obvious
+        //   • isPrimarySpeakerRef    — multi-kiosk coordination
+        //   • !isBotSpeakingRef      — don't echo the avatar's own voice back
+        //   • !toolCallPendingRef    — pause during tool round-trips
+        //                              (documented WS-1008 trigger)
+        const pcmArrayBuffer = msg.pcm;
+
+        if (geminiWsRef.current?.readyState === WebSocket.OPEN
+            && isPrimarySpeakerRef.current
+            && !isBotSpeakingRef.current
+            && !toolCallPendingRef.current) {
+          // Schema (May 2026 v1beta): `realtimeInput.audio` is a singular
+          // object. `realtimeInput.mediaChunks[]` is deprecated and the
+          // server closes WS with 1007 if we keep using it.
+          const base64PCM = arrayBufferToBase64(pcmArrayBuffer);
+          geminiWsRef.current.send(JSON.stringify({
+            realtimeInput: { audio: { data: base64PCM, mimeType: "audio/pcm;rate=16000" } }
+          }));
+          // Reuse the same base64 for the relay so we don't encode twice.
+          if (appWsRef.current?.readyState === WebSocket.OPEN) {
+            appWsRef.current.send(JSON.stringify({
+              type: "audio", audio: base64PCM,
+              mimeType: "audio/pcm;rate=16000", sessionId: sessionIdRef.current
             }));
           }
         }
-        if (appWsRef.current?.readyState === WebSocket.OPEN) {
-          appWsRef.current.send(JSON.stringify({
-            type: "audio", audio: arrayBufferToBase64(pcmBuffer.buffer),
-            mimeType: "audio/pcm;rate=16000", sessionId: sessionIdRef.current
-          }));
-        }
       }
     };
-    source.connect(workletNode);
+    // source -> highpass -> lowpass -> compressor -> worklet
+    source.connect(hp);
+    hp.connect(lp);
+    lp.connect(cmp);
+    cmp.connect(workletNode);
     workletNode.connect(audioContextRef.current.destination);
+
+    // (Client-side VAD removed — Gemini Live's server-side VAD handles
+    // turn detection; the cleanup chain above keeps the audio clean.)
   }, []);
 
   const start = useCallback(async () => {

@@ -109,6 +109,30 @@ function AppInner() {
   const canvasRef = useRef(null);
   const currentHeadRef = useRef(null);
   const idleTimerRef = useRef(null);
+  // Single-fire guard for the post-lobby auto-close. Both the photo-success
+  // path (handleRegistration) and the closing-phrase fail-safe (caption
+  // watcher below) call endSession(); whichever lands first wins, the other
+  // becomes a no-op. Prevents double-scheduled reloads / double stop().
+  const sessionEndingRef = useRef(false);
+  // Ref mirror for the assistant so handleRegistration (useCallback with
+  // empty deps) can call the latest assistant.stop() without rebuilding.
+  // Declared up here so endSession can be defined before handleRegistration
+  // (handleRegistration's deps include endSession). Synced in an effect
+  // immediately after the useAssistant() call below.
+  const assistantRef = useRef(null);
+
+  // Single source of truth for ending the visitor session: 3-second hold so
+  // the visitor can read "wait in the lobby", then teardown + reload.
+  // Idempotent — sessionEndingRef makes the second caller a no-op.
+  const endSession = useCallback((reason) => {
+    if (sessionEndingRef.current) return;
+    sessionEndingRef.current = true;
+    console.log('[App] endSession scheduled:', reason);
+    setTimeout(() => {
+      try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
+      window.location.reload();
+    }, 3000);
+  }, []);
 
   // ------------------------------------------------------------------ HELPERS
   const armIdleTimer = useCallback(() => {
@@ -212,22 +236,15 @@ function AppInner() {
       });
 
       dispatch({ type: 'CAPTURE_OK' });
-      // The receptionist has just told the visitor to wait in the lobby /
-      // expect an SMS. Give them 3 s to register the message, then tear
-      // down the Gemini session cleanly and reload so the kiosk is back at
-      // ATTRACT for the next visitor. Order matters: stop() before reload()
-      // so the Gemini + relay WS send a graceful close and the mic / audio
-      // context / avatar lipsync are released before the page wipes state.
-      setTimeout(() => {
-        try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
-        window.location.reload();
-      }, 3000);
+      // Route through endSession() so the closing-phrase watcher can't
+      // double-schedule. Whichever path arrives first wins.
+      endSession('photo capture + upload succeeded');
     } catch (err) {
       console.error('Registration error:', err);
       dispatch({ type: 'ERROR', payload: err.message || 'Registration failed' });
       setIsCapturing(false);
     }
-  }, []);
+  }, [endSession]);
 
   // ------------------------------------------------------------------ TOOL RESULT BRIDGE
   const handleToolResult = useCallback((toolName, result) => {
@@ -305,10 +322,24 @@ function AppInner() {
     currentHeadRef,
     handleToolResult,
   );
-  // Ref mirror so handleRegistration (useCallback with no deps) can call the
-  // latest assistant.stop() without rebuilding the callback identity.
-  const assistantRef = useRef(null);
+  // Sync assistantRef (declared up top alongside endSession) with the live
+  // assistant object so the closure in endSession() always sees the current
+  // session.
   useEffect(() => { assistantRef.current = assistant; }, [assistant]);
+
+  // Fail-safe: if the bot has spoken its closing line ("wait in the lobby"
+  // / "notifying your host"), end the session even when the photo flow
+  // didn't reach handleRegistration's CAPTURE_OK dispatch (camera denied,
+  // upload failed, FCM 4xx, etc.). The receptionist won't say this phrase
+  // anywhere else in the flow per the system prompt.
+  useEffect(() => {
+    if (sessionEndingRef.current) return;
+    if (!assistant.caption) return;
+    if (/\bwait in the lobby\b/i.test(assistant.caption)
+        || /\bnotifying your host\b/i.test(assistant.caption)) {
+      endSession('closing-phrase detected in caption');
+    }
+  }, [assistant.caption, endSession]);
 
   // Auth expiry → drop to Login
   useEffect(() => {
