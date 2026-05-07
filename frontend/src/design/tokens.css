@@ -81,6 +81,11 @@
   --bg-elevated:   #FFFFFF;
   --bg-recessed:   #F1ECE3;
   --bg-overlay:    rgba(250, 247, 242, 0.78);
+  /* Dock background — light warm parchment for day theme. Sits cleanly
+   * with day-theme dark text (--fg-strong: #1A1818) for full contrast.
+   * --bg-dock-edge is a slightly deeper warm for the gradient bottom. */
+  --bg-dock:       #F1ECE3;
+  --bg-dock-edge:  #E5DDC9;
   --bg-scrim:      rgba(26, 24, 24, 0.32);
 
   --fg-strong:     #1A1818;
@@ -113,6 +118,9 @@
   --bg-elevated:   #25201E;
   --bg-recessed:   #14110F;
   --bg-overlay:    rgba(26, 24, 24, 0.78);
+  /* Dark warm dock for night theme — pairs with night-theme light text. */
+  --bg-dock:       #2B2624;
+  --bg-dock-edge:  #1E1A18;
   --bg-scrim:      rgba(0, 0, 0, 0.55);
 
   --fg-strong:     #F5F0EA;

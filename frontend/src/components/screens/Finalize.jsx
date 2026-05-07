@@ -79,73 +79,40 @@ export function LobbyHandoffSplash({
   const R = (SIZE - STROKE) / 2;
   const C = 2 * Math.PI * R;
 
+  // Dock-fitted layout — renders INSIDE .action-dock so the right column
+  // stays intact and the avatar stays on the left. No full-bleed inset:0.
   return (
-    <motion.div
-      className="lobby-splash"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      style={{
-        position: 'absolute', inset: 0,
-        display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center',
-        gap: 'var(--sp-5)',
-        background: 'radial-gradient(ellipse at center, rgba(255,255,255,0.04), transparent 70%)',
-        pointerEvents: 'none',
-        textAlign: 'center',
-        padding: 'var(--sp-6)',
-      }}
+    <ActionDock
+      eyebrow="Thank you"
+      title={visitorName ? `Thank you, ${visitorName}.` : 'Thank you for visiting.'}
+      sub={hostName
+        ? `We've notified ${hostName}. Please wait in the lobby — they'll be with you shortly.`
+        : "We've notified your host. Please wait in the lobby — they'll be with you shortly."}
     >
-      {/* 1. Checkmark badge */}
+      {/* 1. Checkmark badge — small, subtle, scales in via spring */}
       <motion.div
         initial={{ scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
+        animate={{ scale: 1,   opacity: 1 }}
         transition={{ delay: 0.05, type: 'spring', stiffness: 260, damping: 22 }}
         style={{
-          width: 88, height: 88, borderRadius: '50%',
+          width: 64, height: 64, borderRadius: '50%',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'rgba(60, 168, 110, 0.14)',
           border: '1px solid rgba(60, 168, 110, 0.55)',
           color: 'var(--success, #3CA86E)',
-          boxShadow: '0 0 0 8px rgba(60, 168, 110, 0.06)',
+          boxShadow: '0 0 0 6px rgba(60, 168, 110, 0.06)',
+          margin: '0 auto',
         }}
       >
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={44} strokeWidth={1.5} />
+        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={32} strokeWidth={1.5} />
       </motion.div>
 
-      {/* 2 + 3. Headline + sub */}
-      <motion.div
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ delay: 0.18, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        style={{ maxWidth: 560 }}
-      >
-        <div style={{
-          fontSize: 'var(--fs-h1, 34px)',
-          fontWeight: 600, letterSpacing: '-0.01em',
-          color: 'var(--fg, #f5f5f4)',
-          marginBottom: 'var(--sp-3)',
-        }}>
-          {visitorName ? `Thank you, ${visitorName}.` : 'Thank you for visiting.'}
-        </div>
-        <div style={{
-          fontSize: 'var(--fs-body, 17px)',
-          color: 'var(--fg-muted, rgba(245,245,244,0.72))',
-          lineHeight: 1.5,
-        }}>
-          {hostName
-            ? <>We've notified <strong style={{ color: 'var(--fg)' }}>{hostName}</strong>. Please wait in the lobby — they'll be with you shortly.</>
-            : <>We've notified your host. Please wait in the lobby — they'll be with you shortly.</>}
-        </div>
-      </motion.div>
-
-      {/* 4. Visible countdown ring */}
+      {/* 2. Visible countdown ring — sits below the badge inside the dock */}
       <motion.div
         initial={{ scale: 0.92, opacity: 0 }}
         animate={{ scale: 1,    opacity: 1 }}
-        transition={{ delay: 0.32, duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        style={{ position: 'relative', width: SIZE, height: SIZE }}
+        transition={{ delay: 0.18, duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+        style={{ position: 'relative', width: SIZE, height: SIZE, margin: '0 auto' }}
         aria-label={`Closing in ${secondsLeft} seconds`}
       >
         <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
@@ -168,29 +135,29 @@ export function LobbyHandoffSplash({
             transition={{ duration: durationMs / 1000, ease: 'linear' }}
             style={{
               strokeDasharray: C,
-              transform: `rotate(-90deg)`,
+              transform: 'rotate(-90deg)',
               transformOrigin: '50% 50%',
             }}
           />
         </svg>
-        {/* numeric center */}
+        {/* numeric center — re-keyed each second for the punchy in/out */}
         <motion.div
           key={secondsLeft}
           initial={{ scale: 0.85, opacity: 0 }}
           animate={{ scale: 1,    opacity: 1 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           style={{
             position: 'absolute', inset: 0,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 38, fontWeight: 600,
+            fontSize: 32, fontWeight: 600,
             fontVariantNumeric: 'tabular-nums',
-            color: 'var(--fg, #f5f5f4)',
+            color: 'var(--fg-strong, #f5f5f4)',
           }}
         >
           {secondsLeft}
         </motion.div>
       </motion.div>
-    </motion.div>
+    </ActionDock>
   );
 }
 

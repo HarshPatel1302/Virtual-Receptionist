@@ -154,21 +154,41 @@ export function GroupStepper({ value = 1, onChange, onContinue, onSkip }) {
 
 /**
  * BiometricFrame
- * Floats over the avatar stage. Shows a circular reticle with terracotta
- * corner-marks (Linear corner aesthetic) and a 3-2-1 countdown. Receives
- * `videoRef` (MUST be wired to the live MediaStream) and `count` from the
- * parent, which already manages the camera + capture pipeline.
+ * Renders INSIDE the action dock (right column on landscape kiosks) — not
+ * as a full-bleed overlay. Layout:
+ *   eyebrow  "Biometric capture"
+ *   title    "Look at me — capturing in"
+ *   circular reticle with live <video>
+ *   pulsing 3-2-1 number underneath
+ *
+ * `videoRef` MUST be wired to the live MediaStream the parent set up.
+ * `count` is the 3 → 2 → 1 countdown driven by handleRegistration.
  */
 export function BiometricFrame({ videoRef, count, caption }) {
+  // After the visible 3-2-1 finishes (count drops to 0), the worklet flow
+  // is still uploading + writing + sending FCM for ~3-5 s. Swap the title
+  // so the visitor sees forward progress, not a frozen video.
+  const isCountingDown = typeof count === 'number' && count > 0;
+  const titleText = isCountingDown
+    ? (caption || 'Look at me — capturing in')
+    : 'Got it — saving your details…';
+
   return (
-    <div className="bio-overlay" role="dialog" aria-label="Biometric capture">
-      {/* Subtle scale-in for the reticle on mount; the corner-marks animate
-          out via CSS easing — kept tasteful, not theatrical. */}
+    <ActionDock
+      eyebrow="Biometric capture"
+      title={titleText}
+    >
       <motion.div
         className="bio-frame"
         initial={{ scale: 0.94, opacity: 0 }}
         animate={{ scale: 1,    opacity: 1 }}
-        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+        style={{
+          // Override the shell.css default (which sized for a full-bleed
+          // overlay). Sized to fit the dock column comfortably.
+          width: 'min(36vmin, 280px)',
+          aspectRatio: 1,
+        }}
       >
         <video ref={videoRef} autoPlay muted playsInline />
         <span className="bio-corner tl" />
@@ -177,34 +197,31 @@ export function BiometricFrame({ videoRef, count, caption }) {
         <span className="bio-corner br" />
       </motion.div>
 
-      <motion.div
-        className="bio-caption"
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15, duration: 0.35 }}
-      >
-        {caption || 'Look at me — capturing in'}
-      </motion.div>
-
-      {/* Numbers pulse in/out as `count` changes — each digit is its own
-          motion.div keyed on the value so AnimatePresence can sequence them.
-          Spring tuned to feel snappy (not floaty) for kiosk presentation. */}
+      {/* Big pulsing countdown digit — each tick is a fresh keyed motion node
+          so AnimatePresence sequences scale-in / scale-out per digit. */}
       <AnimatePresence mode="wait">
         {typeof count === 'number' && count > 0 && (
           <motion.div
             key={count}
-            className="bio-counter"
             aria-live="assertive"
             initial={{ scale: 0.55, opacity: 0 }}
             animate={{ scale: 1,    opacity: 1 }}
-            exit={{    scale: 1.4,  opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+            exit={{    scale: 1.35, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 'clamp(40px, 5vmin, 64px)',
+              color: 'var(--accent)',
+              fontVariantNumeric: 'tabular-nums',
+              fontWeight: 600,
+              lineHeight: 1,
+            }}
           >
             {count}
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </ActionDock>
   );
 }
 

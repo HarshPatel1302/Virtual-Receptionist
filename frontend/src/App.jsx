@@ -565,6 +565,19 @@ function AppInner() {
           />
         );
 
+      case STATES.BIOMETRIC:
+        // Biometric capture screen — lives in the dock (right column) so
+        // the avatar (left column) and rail/dock layout aren't disturbed.
+        // The hidden <video> in BiometricFrame uses videoRef set up in
+        // handleRegistration; the visible 3-2-1 is driven by captureCount.
+        return (
+          <BiometricFrame
+            videoRef={videoRef}
+            count={captureCount}
+            caption="Look at me — capturing in"
+          />
+        );
+
       case STATES.RETAKE:
         return (
           <PhotoRetake
@@ -668,39 +681,33 @@ function AppInner() {
         ref={avatarRef}
         onInit={handleInit}
         avatarOptions={{ cameraView: 'upper', lipsyncModules: ['en'] }}
-      >
-        <AnimatePresence>
-          {isCapturing && (
-            <motion.div
-              key="biometric"
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              style={{ position: 'absolute', inset: 0 }}
-            >
-              <BiometricFrame
-                videoRef={videoRef}
-                count={captureCount}
-                caption="Look at me — capturing in"
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </AvatarStage>
+      />
 
-      {/* Premium screen-to-screen transitions. We key on `current` so each
-          state transition fades/slides through. mode="wait" ensures the
-          old screen finishes its exit animation before the new one mounts —
-          eliminates the cross-fade flicker that was making the kiosk feel
-          jumpy on a 60 Hz panel. */}
-      <AnimatePresence mode="wait">
+      {/* Premium screen transitions. Cross-fade (no `mode="wait"`) — the
+          new screen mounts immediately while the old one fades out, so a
+          tap on "Let's begin" feels instant instead of waiting ~300 ms for
+          the exit.
+          IMPORTANT: each motion.div is `position: absolute; inset: 0`. The
+          dock screens inside use `.action-dock { position: absolute }`,
+          and since framer-motion applies a `transform` during animation it
+          creates a new containing block — so the wrapper MUST cover the
+          full shell or the dock collapses to a 0-size box (the bug we just
+          fixed where the right column vanished entirely). Multiple motion
+          divs stack on top of each other during the cross-fade, exactly
+          what we want. */}
+      <AnimatePresence initial={false}>
         <motion.div
           key={current}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -8 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'auto',
+            willChange: 'opacity',
+          }}
         >
           {renderDock()}
         </motion.div>
