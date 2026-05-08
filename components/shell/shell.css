@@ -533,3 +533,317 @@
 }
 [data-mode="wheelchair"] .stage { transform: scale(0.85) translateY(8%); }
 [data-mode="wheelchair"] .action-dock { padding-bottom: var(--sp-6); }
+
+/* ---------- Trust footer mini action (Settings) ---------------------- */
+.trust-action--mini {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.78;
+  padding: 4px 8px;
+}
+.trust-action--mini:hover { opacity: 1; }
+
+/* ---------- Orb mode: replace left-zone bg with blended off-white ----- */
+.kiosk-shell[data-ui-mode="orb"] .kiosk-bg,
+.kiosk-shell[data-ui-mode="orb"] .kiosk-bg-tone { display: none; }
+
+.kiosk-shell[data-ui-mode="orb"] {
+  /* Soft off-white that blends with the dock's warm parchment. Day theme
+     sits on a cream wash; night theme drops to a warm taupe so the orb
+     stays the brightest object in the frame. */
+  --orb-canvas-bg: linear-gradient(180deg,
+    color-mix(in oklab, var(--bg-dock) 78%, var(--accent-soft) 22%) 0%,
+    color-mix(in oklab, var(--bg-dock) 92%, #fff 8%) 100%);
+  --orb-divider: color-mix(in oklab, var(--border) 70%, transparent);
+}
+[data-theme="night"] .kiosk-shell[data-ui-mode="orb"] {
+  --orb-canvas-bg: radial-gradient(ellipse 90% 70% at 50% 55%,
+    color-mix(in oklab, var(--bg-dock) 70%, #2b201a 30%) 0%,
+    var(--bg-dock) 100%);
+}
+
+.kiosk-shell[data-ui-mode="orb"] .stage {
+  background: var(--orb-canvas-bg);
+}
+/* Thin divider between left orb zone and right dock — only visible on
+   the wide-landscape layout where the two columns sit side by side. */
+@media (orientation: landscape) and (min-aspect-ratio: 16/10) {
+  .kiosk-shell[data-ui-mode="orb"] .stage {
+    border-right: 1px solid var(--orb-divider);
+  }
+}
+.kiosk-shell[data-ui-mode="orb"] .stage-halo { display: none; }
+.kiosk-shell[data-ui-mode="orb"] .stage--orb .stage-avatar {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* In orb mode, the underlying avatar stage is kept MOUNTED (so Priya's
+   TTS audio keeps flowing through TalkingHead) but visually hidden.
+   The Rive orb overlay (.stage--orb) sits on top as the visible
+   presence. Use opacity:0 not display:none — display:none would unmount
+   the canvas and break audio. */
+.kiosk-shell[data-ui-mode="orb"] .stage:not(.stage--orb) {
+  opacity: 0;
+  pointer-events: none;
+}
+.stage--orb {
+  pointer-events: none;
+}
+.stage--orb .orb-slot {
+  pointer-events: auto;
+}
+
+/* Orb slot: half the available stage so the orb has breathing room and
+   the dock remains the dominant interaction surface. The Persona Rive
+   canvas fills this square — vmin keeps it consistent across portrait /
+   landscape kiosks. */
+.orb-slot { /* centred by parent .stage-avatar flexbox */ }
+
+/* ---------- Settings modal (matches Login visual language) ----------- */
+.settings-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 0%, var(--accent-soft), transparent 70%),
+    rgba(20, 17, 15, 0.55);
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: settingsFadeIn 180ms ease both;
+}
+@keyframes settingsFadeIn { from { opacity: 0 } to { opacity: 1 } }
+
+.settings-panel {
+  width: 100%;
+  max-width: 460px;
+  padding: var(--sp-6) var(--sp-5);
+  background: var(--bg-elevated);
+  color: var(--fg-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sheet);
+  box-shadow: var(--shadow-3);
+  animation: settingsRise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes settingsRise {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0)    scale(1); }
+}
+
+.settings-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  margin: 0 0 var(--sp-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-eyebrow::before {
+  content: '';
+  width: 8px; height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+.settings-title {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: var(--tracking-display);
+  font-size: var(--fs-h2);
+  color: var(--fg-strong);
+}
+
+.settings-subtitle {
+  margin: 0 0 var(--sp-5);
+  font-size: var(--fs-body);
+  color: var(--fg-muted);
+  line-height: var(--lh-normal);
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.settings-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.settings-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  font: 500 var(--fs-body) var(--font-sans);
+  color: var(--fg-strong);
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  outline: none;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.settings-input::placeholder { color: var(--fg-faint); }
+.settings-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.settings-password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.settings-password-field .settings-input { padding-right: 52px; }
+
+.settings-password-toggle {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px; height: 38px;
+  border-radius: 999px;
+  color: var(--fg-muted);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast);
+}
+.settings-password-toggle:hover { color: var(--accent); background: var(--accent-soft); }
+
+.settings-error {
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--critical);
+  background: rgba(192, 57, 43, 0.06);
+  border: 1px solid rgba(192, 57, 43, 0.18);
+  border-radius: var(--r-input);
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.settings-ghost,
+.settings-submit {
+  appearance: none;
+  font: 600 var(--fs-body) var(--font-sans);
+  border-radius: var(--r-pill);
+  padding: 0 var(--sp-5);
+  min-height: var(--hit-cta);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  transition: background var(--dur-fast), transform var(--dur-instant), opacity var(--dur-fast), color var(--dur-fast);
+}
+.settings-ghost {
+  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+.settings-ghost:hover  { color: var(--fg-strong); background: var(--accent-soft); border-color: var(--accent-soft); }
+.settings-submit {
+  color: var(--fg-on-accent);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+.settings-submit:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.settings-submit:active:not(:disabled),
+.settings-ghost:active                    { transform: scale(0.99); }
+.settings-submit:disabled,
+.settings-ghost:disabled                  { opacity: 0.55; cursor: not-allowed; }
+
+.settings-trust {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: var(--sp-5);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: var(--tracking-mono);
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+/* ---------- Settings switch step (display mode tiles) ---------------- */
+.settings-choice-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.settings-tile {
+  appearance: none;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: var(--sp-3);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast), background var(--dur-fast);
+}
+.settings-tile:hover { border-color: color-mix(in oklab, var(--accent) 50%, var(--border)); }
+.settings-tile.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: color-mix(in oklab, var(--bg-base) 92%, var(--accent-soft) 8%);
+}
+.settings-tile__preview {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #1a1818;
+}
+.settings-tile__name {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--fg-strong);
+  margin-top: 4px;
+}
+.settings-tile__desc {
+  font-size: 12px;
+  color: var(--fg-muted);
+  line-height: 1.35;
+}
+
+.settings-footnote {
+  margin: 0 0 var(--sp-3);
+  font-size: 12px;
+  color: var(--fg-faint);
+  font-style: italic;
+}

@@ -21,10 +21,12 @@ import './shell.css';
 export default function KioskShell({
   state,
   online,
+  uiMode = 'avatar',
   onOpenAdmin,
   onOpenSecretLogin,
   onHelp,
   onPanic,
+  onSettings,
   children,
 }) {
   useEffect(() => {
@@ -32,7 +34,7 @@ export default function KioskShell({
   }, [state]);
 
   return (
-    <div className="kiosk-shell">
+    <div className="kiosk-shell" data-ui-mode={uiMode}>
       <div className="kiosk-bg" aria-hidden="true" />
       <div className="kiosk-bg-tone" aria-hidden="true" />
 
@@ -44,7 +46,7 @@ export default function KioskShell({
 
       {children}
 
-      <TrustFooter onHelp={onHelp} onPanic={onPanic} />
+      <TrustFooter onHelp={onHelp} onPanic={onPanic} onSettings={onSettings} />
     </div>
   );
 }

@@ -17,6 +17,8 @@ import {
 import { KioskThemeProvider } from '@/lib/design/theme';
 import KioskShell from '@/components/shell/KioskShell';
 import AvatarStage from '@/components/shell/AvatarStage';
+import OrbStage from '@/components/shell/OrbStage';
+import SettingsModal from '@/components/SettingsModal';
 import CaptionStream from '@/components/shell/CaptionStream';
 
 import { kioskReducer, initialState, STATES, idleTimeoutFor } from '@/lib/state/kioskMachine';
@@ -85,6 +87,10 @@ function detectOrdinalIndex(utterance, max) {
 function AppInner() {
   // ------------------------------------------------------------------ STATE
   const [authenticated, setAuthenticated] = useState(!!localStorage.getItem('authToken'));
+  // 'avatar' (TalkingHead) or 'orb' (audio-reactive WebGL). Persisted across
+  // reloads so the kiosk operator's choice survives a session end.
+  const [uiMode, setUiMode] = useState(() => localStorage.getItem('kioskUiMode') === 'orb' ? 'orb' : 'avatar');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [machine, dispatch] = useReducer(kioskReducer, initialState);
   const { current, context } = machine;
   /** Mirror of `machine` so async tool-result handlers can read fresh state
@@ -660,6 +666,7 @@ function AppInner() {
     <KioskShell
       state={current}
       online={context.online}
+      uiMode={uiMode}
       onOpenAdmin={() => dispatch({ type: 'ADMIN_OPEN' })}
       onOpenSecretLogin={() => {
         assistant.stop();
@@ -669,6 +676,7 @@ function AppInner() {
       }}
       onHelp={() => dispatch({ type: 'NF_CONCIERGE' })}
       onPanic={() => dispatch({ type: 'PANIC' })}
+      onSettings={() => setSettingsOpen(true)}
     >
       {/* Hidden capture canvas (kept off-screen) */}
       <canvas
@@ -679,10 +687,31 @@ function AppInner() {
         aria-hidden="true"
       />
 
+      {/* Avatar is mounted ALWAYS — even in orb mode — because Priya's TTS
+          audio stream flows through TalkingHead's streamAudio() pipeline.
+          Unmounting it would silence her. In orb mode the avatar is
+          visually hidden via CSS (data-ui-mode="orb"); the Rive orb
+          overlays it as the visible presence. */}
       <AvatarStage
         ref={avatarRef}
         onInit={handleInit}
         avatarOptions={{ cameraView: 'upper', lipsyncModules: ['en'] }}
+      />
+
+      {uiMode === 'orb' && (
+        <OrbStage
+          active={assistant.active}
+          connecting={assistant.connecting}
+          speaking={assistant.speaking}
+          online={context.online !== false}
+        />
+      )}
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        uiMode={uiMode}
+        onChangeUiMode={setUiMode}
       />
 
       {/* Premium screen transitions. Cross-fade (no `mode="wait"`) — the

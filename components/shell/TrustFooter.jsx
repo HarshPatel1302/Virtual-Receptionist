@@ -6,6 +6,7 @@ import {
   ShieldKeyIcon,
   HelpCircleIcon,
   Alert01Icon,
+  Settings02Icon,
 } from '@/lib/design/icons';
 
 /**
@@ -15,7 +16,7 @@ import {
  *  - Left:  encryption + privacy-policy badge
  *  - Right: help (calls human concierge), panic (silent security alert)
  */
-export default function TrustFooter({ onHelp, onPanic, encrypted = true }) {
+export default function TrustFooter({ onHelp, onPanic, onSettings, encrypted = true }) {
   return (
     <footer className="trust-footer" role="contentinfo">
       <div className="trust-left">
@@ -28,6 +29,17 @@ export default function TrustFooter({ onHelp, onPanic, encrypted = true }) {
       </div>
 
       <div className="trust-right">
+        {onSettings && (
+          <button
+            type="button"
+            className="trust-action trust-action--mini"
+            onClick={onSettings}
+            aria-label="Kiosk display settings"
+          >
+            <HugeiconsIcon icon={Settings02Icon} size={13} strokeWidth={1.5} />
+            Settings
+          </button>
+        )}
         <button type="button" className="trust-action" onClick={onHelp}>
           <HugeiconsIcon icon={HelpCircleIcon} size={16} strokeWidth={1.5} />
           Help
