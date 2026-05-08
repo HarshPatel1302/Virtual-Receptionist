@@ -91,6 +91,20 @@ function AppInner() {
   // reloads so the kiosk operator's choice survives a session end.
   const [uiMode, setUiMode] = useState(() => localStorage.getItem('kioskUiMode') === 'orb' ? 'orb' : 'avatar');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // True for the brief moment just after a session-end reload, so we can
+  // mask the attract screen with a loader instead of flashing it. Cleared
+  // ~600 ms after mount once React has settled.
+  const [showResetMask, setShowResetMask] = useState(() =>
+    typeof window !== 'undefined' && sessionStorage.getItem('kioskResetting') === '1'
+  );
+  useEffect(() => {
+    if (!showResetMask) return;
+    const t = setTimeout(() => {
+      try { sessionStorage.removeItem('kioskResetting'); } catch {}
+      setShowResetMask(false);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [showResetMask]);
   const [machine, dispatch] = useReducer(kioskReducer, initialState);
   const { current, context } = machine;
   /** Mirror of `machine` so async tool-result handlers can read fresh state
@@ -161,6 +175,17 @@ function AppInner() {
       // 5 s — this is just a safety net.
       setTimeout(() => {
         try { assistantRef.current?.stop?.(); } catch (e) { /* best effort */ }
+        // Mark the reset so the next page-load shows the loader
+        // overlay instead of flashing through to the attract screen,
+        // and inject the overlay now so the brief blank-page moment
+        // during reload isn't a jarring white flash.
+        try {
+          sessionStorage.setItem('kioskResetting', '1');
+          const overlay = document.createElement('div');
+          overlay.className = 'kiosk-reset-overlay';
+          overlay.innerHTML = '<div class="ring"></div><div>Preparing for the next visitor</div>';
+          document.body.appendChild(overlay);
+        } catch (e) { /* best effort */ }
         window.location.reload();
       }, 6000);
     };
@@ -663,6 +688,13 @@ function AppInner() {
 
   // ------------------------------------------------------------------ MAIN UI
   return (
+    <>
+    {showResetMask && (
+      <div className="kiosk-reset-overlay" aria-hidden="true">
+        <div className="ring" />
+        <div>Preparing for the next visitor</div>
+      </div>
+    )}
     <KioskShell
       state={current}
       online={context.online}
@@ -781,6 +813,7 @@ function AppInner() {
         }}
       />
     </KioskShell>
+    </>
   );
 }
 

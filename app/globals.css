@@ -54,7 +54,41 @@
 
 body {
   margin: 0;
+  /* Match the kiosk dock background so the brief blank between
+     window.location.reload() teardown and the new page's first paint
+     isn't a jarring white flash. */
+  background: #1a1818;
 }
+
+/* Reset overlay shown during the brief moment between calling
+   window.location.reload() and the new page hydrating. Keeps the
+   visitor from seeing a blank flash + flashes of unstyled content. */
+.kiosk-reset-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #1a1818;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  color: rgba(245, 245, 244, 0.78);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  animation: kioskResetFade 220ms ease;
+}
+.kiosk-reset-overlay .ring {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 245, 244, 0.14);
+  border-top-color: rgba(245, 245, 244, 0.72);
+  animation: kioskResetSpin 0.9s linear infinite;
+}
+@keyframes kioskResetSpin { to { transform: rotate(360deg); } }
+@keyframes kioskResetFade { from { opacity: 0; } to { opacity: 1; } }
 
 #root {
   width: 1126px;
