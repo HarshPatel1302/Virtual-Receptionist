@@ -6,6 +6,7 @@
  * - AUTH_BASE, VISITOR_BASE
  * - USERNAME, PASSWORD
  * - IMAGE_PATH
+ * - UPLOAD_COVER_URL (default https://meetservice.cubeone.in/api/v1/upload-cover)
  * - VISITOR_NAME, VISITOR_MOBILE, COMING_FROM
  * - PURPOSE_CATEGORY_ID (1=Meeting, 2=Delivery)
  */
@@ -61,6 +62,9 @@ function loadSandeshMember() {
 async function main() {
   const AUTH_BASE = (process.env.AUTH_BASE || "https://societybackend.cubeone.in/api").replace(/\/+$/, "");
   const VISITOR_BASE = (process.env.VISITOR_BASE || "https://stggateapi.cubeone.in/api").replace(/\/+$/, "");
+  const UPLOAD_COVER_URL = (
+    process.env.UPLOAD_COVER_URL || "https://meetservice.cubeone.in/api/v1/upload-cover"
+  ).replace(/\/+$/, "");
 
   const USERNAME = process.env.USERNAME || "";
   const PASSWORD = process.env.PASSWORD || "";
@@ -131,19 +135,19 @@ async function main() {
 
   const authHeader = { Authorization: `Bearer ${token}` };
 
-  // STEP 2: Upload visitor photo
+  // STEP 2: Upload visitor photo (meet-service → data.s3_link)
   const imgBuf = fs.readFileSync(imagePath);
   const form = new FormData();
-  form.append("company_id", String(COMPANY_ID));
-  form.append("file", new Blob([imgBuf], { type: "image/jpeg" }), path.basename(imagePath));
+  form.append("cover_image", new Blob([imgBuf], { type: "image/jpeg" }), path.basename(imagePath));
 
-  const uploadRes = await fetch(`${VISITOR_BASE}/visitor/uploadFile`, {
+  const uploadRes = await fetch(UPLOAD_COVER_URL, {
     method: "POST",
     headers: { ...authHeader },
     body: form,
   });
   const upload = await readJsonResponse(uploadRes);
-  const filePath = upload?.json?.data?.file_path || null;
+  const filePath =
+    upload?.json?.data?.s3_link || upload?.json?.data?.file_path || null;
 
   results.steps.uploadFile = {
     ok: upload.ok && Boolean(filePath),
@@ -153,7 +157,7 @@ async function main() {
   };
   if (!filePath) {
     throw new Error(
-      `uploadFile did not return data.file_path. Status=${upload.status}. Body=${(upload.text || "").slice(0, 500)}`
+      `upload-cover did not return data.s3_link. Status=${upload.status}. Body=${(upload.text || "").slice(0, 500)}`
     );
   }
 
