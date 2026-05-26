@@ -14,7 +14,7 @@ All endpoints live under `app/api/*/route.js` and are wrapped in `withLogging(ro
 | `GET /api/tools` (alias `/tools`) | — | `{tools: [...]}` | Tool registry — Gemini fetches this at session start. |
 | `POST /api/login` (no alias) | `{username, password}` | `{success, token, message}` or `{success:false, message}` (401) | Local kiosk-attendant login. Rarely used directly — most flows use the proxy. |
 | `POST /api/auth-api/[...path]` (alias `/auth-api/*`) | passthru | passthru | Proxy → `https://societybackend.cubeone.in/api/*` |
-| `POST /api/visitor-api/[...path]` (alias `/visitor-api/*`) | passthru | passthru | Proxy → `https://stggateapi.cubeone.in/api/*` |
+| `POST /api/visitor-api/[...path]` (alias `/visitor-api/*`) | passthru | passthru | Proxy → `https://gateapi.cubeone.in/api/*` |
 | `POST /api/v1/upload-cover` | multipart `cover_image` | `{success, status, data: {file_path}}` | Image upload (cover art). |
 | `POST /api/chat` (alias `/chat`) | `{message, sessionId?}` | `{reply}` | Stateless chat helper. |
 

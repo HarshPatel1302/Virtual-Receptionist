@@ -61,7 +61,7 @@ function loadSandeshMember() {
 
 async function main() {
   const AUTH_BASE = (process.env.AUTH_BASE || "https://societybackend.cubeone.in/api").replace(/\/+$/, "");
-  const VISITOR_BASE = (process.env.VISITOR_BASE || "https://stggateapi.cubeone.in/api").replace(/\/+$/, "");
+  const VISITOR_BASE = (process.env.VISITOR_BASE || "https://gateapi.cubeone.in/api").replace(/\/+$/, "");
   const UPLOAD_COVER_URL = (
     process.env.UPLOAD_COVER_URL || "https://meetservice.cubeone.in/api/v1/upload-cover"
   ).replace(/\/+$/, "");

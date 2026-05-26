@@ -1,5 +1,5 @@
 /**
- * Proxy: ALL /api/visitor-api/* → https://stggateapi.cubeone.in/api/*
+ * Proxy: ALL /api/visitor-api/* → https://gateapi.cubeone.in/api/*
  *
  * Mirrors legacy Express app:37 + legacy proxy helper. Same passthrough
  * semantics as /api/auth-api/[...path].
@@ -10,7 +10,7 @@ import { withLogging } from '@/lib/server/withLogging';
 
 export const runtime = 'nodejs';
 
-const HOST = 'stggateapi.cubeone.in';
+const HOST = 'gateapi.cubeone.in';
 const PREFIX = '/api';
 const ROUTE = '/api/visitor-api/[...path]';
 

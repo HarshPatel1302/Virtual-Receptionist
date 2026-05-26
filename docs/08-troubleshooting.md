@@ -23,7 +23,7 @@ Look at the browser console for the close code:
 - See [07-research-decisions.md → resident resolution](07-research-decisions.md#resident-resolution) for the full discussion.
 
 ## Photo capture but FCM never fires
-- Check the structured logs for `proxy:upstream:out` to `https://stggateapi.cubeone.in/api/visitor/sendFcmNotification`.
+- Check the structured logs for `proxy:upstream:out` to `https://gateapi.cubeone.in/api/visitor/sendFcmNotification`.
 - If you see the request go out but the response is 4xx, check the bearer token isn't expired (the kiosk's auto-renew should handle this — see `lib/server/infrastructure/serviceAuth.cjs`).
 - If you don't see the request go out at all, the `register_visitor` flow in the browser failed before reaching `sendFcmNotification`. Check the browser console + the kiosk-side `ws:tool_call:done` line to see what success result came back.
 
